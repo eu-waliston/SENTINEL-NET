@@ -1,5 +1,7 @@
 import { Router } from "express";
 
+import riskRoutes from "./risk.routes.js";
+
 import healthRoutes
   from "./health.routes.js";
 
@@ -25,5 +27,7 @@ router.use(
   "/relationships",
   relationshipRoutes
 );
+
+router.use("/risk", riskRoutes);
 
 export default router;
