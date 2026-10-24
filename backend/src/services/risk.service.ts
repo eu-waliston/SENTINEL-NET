@@ -21,7 +21,17 @@ import type {
   RiskLevel
 } from "../risk/risk.types.js";
 
+import {
+  extractInfrastructureFeatures
+} from "./ml-features.service.js";
+
+import {
+  predictInfrastructure
+} from "./ml.service.js";
+
 const RULES_VERSION = "1.0.0";
+
+
 
 function classifyRisk(
   score: number,
@@ -151,6 +161,22 @@ export async function assessInfrastructureRisk(
   };
 
   await RiskAssessment.create(result);
+
+
+  const features = await extractInfrastructureFeatures(infrastructureId);
+
+  let mlPrediction = null;
+  let mlError: string | null = null;
+
+  try {
+    mlPrediction = await predictInfrastructure(features);
+  } catch (error) {
+    mlError = error instanceof Error
+      ? error.message
+      : "Unknown ML service error";
+
+    console.error("[SentinelNet] ML prediction unavailable:", mlError);
+  }
 
   return result;
 }
