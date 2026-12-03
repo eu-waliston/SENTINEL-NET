@@ -12,6 +12,7 @@ export interface RiskScoreResult {
     decision: RiskDecision;
 }
 
+
 export function calculateRisk(
     findings: RiskFinding[],
     hasEvidence: boolean
@@ -56,9 +57,7 @@ export function calculateRisk(
     let level: RiskLevel = "UNKNOWN";
     let decision: RiskDecision = "INSUFFICIENT_DATA";
 
-    // Sem sinais de risco, não presumimos que a
-    // infraestrutura seja segura nem perigosa.
-    if (reasons.length > 0) {
+    if (hasEvidence) {
         if (riskScore >= 85) level = "CRITICAL";
         else if (riskScore >= 65) level = "HIGH";
         else if (riskScore >= 35) level = "MEDIUM";
@@ -75,5 +74,4 @@ export function calculateRisk(
         level,
         decision
     };
-
 }

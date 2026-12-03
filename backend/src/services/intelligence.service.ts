@@ -1,129 +1,306 @@
-import {
-  Infrastructure
-} from "../models/infrastructure.model.js";
+import { Infrastructure } from "../models/infrastructure.model.js";
+import { Relationship } from "../models/relationship.model.js";
 
-import {
-  Relationship
-} from "../models/relationship.model.js";
+import { collectDNS } from "../collectors/dns.collector.js";
+import { collectRDAP } from "../collectors/rdap.collector.js";
 
-import {
-  collectDNS
-} from "../collectors/dns.collector.js";
+import { normalizeDomain } from "../utils/normalize.js";
 
-import {
-  collectRDAP
-} from "../collectors/rdap.collector.js";
+import { updateBehaviorBaseline } from "./baseline.service.js";
+import { recordInfrastructureChange } from "./infrastructure-change.service.js";
 
-import {
-  normalizeDomain
-} from "../utils/normalize.js";
+import { InfrastructureObservation } from "../models/infrastructure-observation.model.js";
 
-export async function analyzeDomain(
-  input: string
-) {
+import { discoverRelationship } from "./relationship-discovery.service.js";
+
+import { detectTemporalAnomalies } from "./temporal-anomaly.service.js";
+
+import { syncInfrastructureAlerts } from "./alert.service.js";
+
+function getRDAPFingerprint(data: any): string {
+  return JSON.stringify({
+    query: data?.query,
+    type: data?.type,
+    handle: data?.handle,
+    name: data?.name,
+    country: data?.country,
+    entities: [...(data?.entities ?? [])].sort(),
+    nameservers: [...(data?.nameservers ?? [])].sort(),
+  });
+}
+
+export async function analyzeDomain(input: string) {
   const domain = normalizeDomain(input);
 
-  const [dnsResult, rdapResult] =
-    await Promise.all([
-      collectDNS(domain),
-      collectRDAP(domain)
-    ]);
+  const [dnsResult, rdapResult] = await Promise.all([
+    collectDNS(domain),
+    collectRDAP(domain),
+  ]);
+
+  const observedAt = dnsResult.collectedAt;
 
   /*
    * 1. DOMAIN
    */
 
-  const domainNode =
-    await Infrastructure.findOneAndUpdate(
-      {
-        type: "DOMAIN",
-        value: domain
-      },
-      {
-        $set: {
-          lastSeen: new Date(),
+  const existingDomain = await Infrastructure.findOne({
+    type: "DOMAIN",
+    value: domain,
+  });
 
-          metadata: {
-            rdap: rdapResult
-          }
+  const previousRDAP = existingDomain?.metadata?.rdap;
+
+  const domainNode = await Infrastructure.findOneAndUpdate(
+    {
+      type: "DOMAIN",
+      value: domain,
+    },
+    {
+      $set: {
+        lastSeen: observedAt,
+        metadata: {
+          rdap: rdapResult,
         },
-
-        $setOnInsert: {
-          firstSeen: new Date(),
-          riskScore: 0
-        }
       },
-      {
-        upsert: true,
-        new: true
-      }
-    );
+      $setOnInsert: {
+        firstSeen: observedAt,
+        riskScore: 0,
+      },
+    },
+    {
+      upsert: true,
+      new: true,
+    },
+  );
+
+  const temporalAnomalies = await detectTemporalAnomalies(
+    domainNode!._id.toString(),
+  );
+
+  if (!existingDomain) {
+    await recordInfrastructureChange({
+      infrastructureId: domainNode!._id.toString(),
+      category: "NEW_INFRASTRUCTURE",
+      title: "New domain discovered",
+      description: `New domain infrastructure discovered: ${domain}`,
+      added: [
+        {
+          type: "DOMAIN",
+          value: domain,
+        },
+      ],
+      observedAt,
+    });
+  } else if (
+    getRDAPFingerprint(previousRDAP) !== getRDAPFingerprint(rdapResult)
+  ) {
+    await recordInfrastructureChange({
+      infrastructureId: domainNode!._id.toString(),
+      category: "INFRASTRUCTURE_METADATA_CHANGED",
+      title: "Domain metadata changed",
+      description: `RDAP metadata changed for ${domain}`,
+      added: [
+        {
+          type: "RDAP_CURRENT",
+          value: getRDAPFingerprint(rdapResult),
+        },
+      ],
+      removed: [
+        {
+          type: "RDAP_PREVIOUS",
+          value: getRDAPFingerprint(previousRDAP),
+        },
+      ],
+      observedAt,
+    });
+  }
+
+  const previousObservation = await InfrastructureObservation.findOne({
+    infrastructureId: domainNode!._id,
+  }).sort({ observedAt: -1 });
+
+  const previousDNSRecords =
+    previousObservation?.records.filter(
+      (record) => record.type === "A" || record.type === "AAAA",
+    ) ?? [];
+
+  const previousDNSKeys = new Set(
+    previousDNSRecords.map(
+      (record) => `${record.type}:${record.value.toLowerCase()}`,
+    ),
+  );
+
+  const currentDNSKeys = new Set(
+    dnsResult.records
+      .filter((record) => record.type === "A" || record.type === "AAAA")
+      .map((record) => `${record.type}:${record.value.toLowerCase()}`),
+  );
 
   /*
-   * 2. DNS → IP
+   * 2. BEHAVIOR BASELINE
    */
 
+  const baselineResult = await updateBehaviorBaseline({
+    infrastructureId: domainNode!._id.toString(),
+    observation: dnsResult,
+  });
+
+  /*
+   * 3. PREVIOUS RELATIONSHIPS
+   */
+
+  const previousRelationships = await Relationship.find({
+    source: domainNode!._id,
+    type: "RESOLVES_TO",
+  }).populate("target");
+
+  const previousTargetIds = new Set(
+    previousRelationships.map((relationship) => {
+      const target = relationship.target as any;
+      return target._id.toString();
+    }),
+  );
+
+  /*
+   * 4. DNS → IP
+   */
+
+  const currentTargetIds = new Set<string>();
+
+  const infrastructureChanges = [];
+
   for (const record of dnsResult.records) {
-    if (
-      record.type !== "A" &&
-      record.type !== "AAAA"
-    ) {
+    if (record.type !== "A" && record.type !== "AAAA") {
       continue;
     }
 
-    const ipNode =
-      await Infrastructure.findOneAndUpdate(
-        {
-          type: "IP",
-          value: record.value
-        },
-        {
-          $set: {
-            lastSeen: new Date()
-          },
+    const existingIP = await Infrastructure.findOne({
+      type: "IP",
+      value: record.value,
+    });
 
-          $setOnInsert: {
-            firstSeen: new Date(),
-            riskScore: 0
-          }
-        },
-        {
-          upsert: true,
-          new: true
-        }
-      );
-
-    await Relationship.findOneAndUpdate(
+    const ipNode = await Infrastructure.findOneAndUpdate(
       {
-        source: domainNode!._id,
-        target: ipNode!._id,
-        type: "RESOLVES_TO"
+        type: "IP",
+        value: record.value,
       },
       {
         $set: {
-          lastSeen: new Date(),
-          confidence: 1,
-
-          metadata: {
-            source: "dns",
-            recordType: record.type
-          }
+          lastSeen: observedAt,
         },
-
         $setOnInsert: {
-          firstSeen: new Date()
-        }
+          firstSeen: observedAt,
+          riskScore: 0,
+        },
       },
       {
         upsert: true,
-        new: true
-      }
+        new: true,
+      },
+    );
+
+    const ipId = ipNode!._id.toString();
+
+    currentTargetIds.add(ipId);
+
+    /*
+     * New infrastructure
+     */
+
+    if (!existingIP) {
+      infrastructureChanges.push(
+        recordInfrastructureChange({
+          infrastructureId: ipId,
+          category: "NEW_INFRASTRUCTURE",
+          title: "New IP discovered",
+          description: `New IP infrastructure discovered: ${record.value}`,
+          added: [
+            {
+              type: "IP",
+              value: record.value,
+            },
+          ],
+          observedAt,
+        }),
+      );
+    }
+
+    /*
+     * New relationship
+     */
+
+    if (!previousDNSKeys.has(`${record.type}:${record.value.toLowerCase()}`)) {
+      infrastructureChanges.push(
+        recordInfrastructureChange({
+          infrastructureId: domainNode!._id.toString(),
+          category: "RELATIONSHIP_ADDED",
+          title: "New DNS relationship",
+          description: `${domain} now resolves to ${record.value}`,
+          added: [
+            {
+              type: `RESOLVES_TO_${record.type}`,
+              value: record.value,
+            },
+          ],
+          observedAt,
+        }),
+      );
+    }
+
+    await discoverRelationship({
+      sourceId: domainNode!._id.toString(),
+      targetId: ipNode!._id.toString(),
+      type: "RESOLVES_TO",
+      confidence: 1,
+      observedAt,
+      metadata: {
+        source: "dns",
+        recordType: record.type,
+      },
+    });
+  }
+
+  /*
+   * 5. REMOVED DNS RELATIONSHIPS
+   */
+
+  const removedRecords = previousDNSRecords.filter(
+    (record) =>
+      !currentDNSKeys.has(`${record.type}:${record.value.toLowerCase()}`),
+  );
+
+  for (const record of removedRecords) {
+    infrastructureChanges.push(
+      recordInfrastructureChange({
+        infrastructureId: domainNode!._id.toString(),
+        category: "RELATIONSHIP_REMOVED",
+        title: "DNS relationship removed",
+        description: `${domain} no longer resolves to ${record.value}`,
+        removed: [
+          {
+            type: `RESOLVES_TO_${record.type}`,
+            value: record.value,
+          },
+        ],
+        observedAt,
+      }),
     );
   }
+
+  const alerts = await syncInfrastructureAlerts(domainNode!._id.toString());
+
+  const detectedChanges = await Promise.all(infrastructureChanges);
 
   return {
     domain: domainNode,
     dns: dnsResult,
-    rdap: rdapResult
+    rdap: rdapResult,
+    //baseline,
+    //infrastructureChanges,
+    //temporalAnomalies,
+    alerts,
+    baseline: baselineResult,
+    infrastructureChanges: detectedChanges.filter(Boolean),
+    temporalAnomalies,
   };
 }

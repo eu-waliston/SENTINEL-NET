@@ -416,74 +416,74 @@ Confidence: 91%
 
 ## Módulo 1 — Core
 
-- [ ] Arquitetura inicial
-- [ ] TypeScript
-- [ ] API
-- [ ] MongoDB
-- [ ] Modelos de dados
-- [ ] Entidades
-- [ ] Eventos
-- [ ] Health Check
-- [ ] Configuração de ambiente
+- [ok] Arquitetura inicial
+- [ok] TypeScript
+- [ok] API
+- [ok] MongoDB
+- [ok] Modelos de dados
+- [ok] Entidades
+- [ok] Eventos
+- [ok] Health Check
+- [ok] Configuração de ambiente
 
 ---
 
 ## Módulo 2 — Threat Intelligence
 
-- [ ] DNS collector
-- [ ] IP intelligence
-- [ ] ASN intelligence
-- [ ] TLS certificates
-- [ ] WHOIS/RDAP
-- [ ] HTTP metadata
-- [ ] Normalização dos indicadores
-- [ ] Armazenamento dos dados coletados
+- [ok] DNS collector
+- [ok] IP intelligence
+- [ok] ASN intelligence
+- [ok] TLS certificates
+- [ok] WHOIS/RDAP
+- [ok] HTTP metadata
+- [ok] Normalização dos indicadores
+- [ok] Armazenamento dos dados coletados
 
 ---
 
 ## Módulo 3 — Correlation Engine
 
-- [ ] Modelo de relacionamentos
-- [ ] Construção do grafo
-- [ ] Correlação de infraestrutura
-- [ ] Descoberta de infraestrutura compartilhada
-- [ ] Confidence score
-- [ ] Histórico de relacionamentos
+- [ok] Modelo de relacionamentos
+- [ok] Construção do grafo
+- [ok] Correlação de infraestrutura
+- [ok] Descoberta de infraestrutura compartilhada
+- [ok] Confidence score
+- [ok] Histórico de relacionamentos
 
 ---
 
 ## Módulo 4 — Risk Engine
 
-- [ ] Sistema de regras
-- [ ] Risk Score
-- [ ] Evidências
-- [ ] Confidence
-- [ ] Priorização
-- [ ] Explicabilidade
+- [ok] Sistema de regras
+- [ok] Risk Score
+- [ok] Evidências
+- [ok] Confidence
+- [ok] Priorização
+- [ok] Explicabilidade
 
 ---
 
 ## Módulo 5 — Machine Learning
 
-- [ ] Dataset
-- [ ] Feature engineering
-- [ ] Feature selection
-- [ ] Treinamento
-- [ ] Validação
-- [ ] Classificação
-- [ ] API de inferência
-- [ ] XGBoost / Random Forest
+- [ok] Dataset
+- [ok] Feature engineering
+- [ok] Feature selection
+- [ok] Treinamento
+- [ok] Validação
+- [ok] Classificação
+- [ok] API de inferência
+- [ok] XGBoost / Random Forest
 
 ---
 
 ## Módulo 6 — Anomaly Detection
 
-- [ ] Baseline de comportamento
-- [ ] Detecção de alterações DNS
-- [ ] Mudanças de infraestrutura
-- [ ] Novos relacionamentos
-- [ ] Anomalias temporais
-- [ ] Alertas
+- [ok] Baseline de comportamento
+- [ok] Detecção de alterações DNS
+- [ok] Mudanças de infraestrutura
+- [ok] Novos relacionamentos
+- [ok] Anomalias temporais
+- [ok] Alertas
 
 ---
 
