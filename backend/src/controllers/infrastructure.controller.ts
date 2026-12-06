@@ -58,7 +58,7 @@ export async function createInfrastructure(
           }
         },
         {
-          new: true,
+          returnDocument: "after",
           upsert: true
         }
       );

@@ -17,6 +17,8 @@ import { detectTemporalAnomalies } from "./temporal-anomaly.service.js";
 
 import { syncInfrastructureAlerts } from "./alert.service.js";
 
+import type { RDAPObservation } from "../types/intelligence.types.js";
+
 function getRDAPFingerprint(data: any): string {
   return JSON.stringify({
     query: data?.query,
@@ -32,9 +34,22 @@ function getRDAPFingerprint(data: any): string {
 export async function analyzeDomain(input: string) {
   const domain = normalizeDomain(input);
 
+  let rdapError: string | null = null;
+
+  const rdapPromise = collectRDAP(domain).catch((error: unknown) => {
+    rdapError = error instanceof Error ? error.message : String(error);
+
+    console.warn(
+      "[SentinelNet] RDAP unavailable. Continuing with DNS:",
+      rdapError,
+    );
+
+    return null;
+  });
+
   const [dnsResult, rdapResult] = await Promise.all([
     collectDNS(domain),
-    collectRDAP(domain),
+    rdapPromise,
   ]);
 
   const observedAt = dnsResult.collectedAt;
@@ -59,7 +74,8 @@ export async function analyzeDomain(input: string) {
       $set: {
         lastSeen: observedAt,
         metadata: {
-          rdap: rdapResult,
+          ...(existingDomain?.metadata ?? {}),
+          ...(rdapResult ? { rdap: rdapResult } : {}),
         },
       },
       $setOnInsert: {
@@ -69,7 +85,7 @@ export async function analyzeDomain(input: string) {
     },
     {
       upsert: true,
-      new: true,
+      returnDocument: "after",
     },
   );
 
@@ -92,6 +108,7 @@ export async function analyzeDomain(input: string) {
       observedAt,
     });
   } else if (
+    rdapResult &&
     getRDAPFingerprint(previousRDAP) !== getRDAPFingerprint(rdapResult)
   ) {
     await recordInfrastructureChange({
@@ -195,7 +212,7 @@ export async function analyzeDomain(input: string) {
       },
       {
         upsert: true,
-        new: true,
+        returnDocument: "after",
       },
     );
 
@@ -287,9 +304,9 @@ export async function analyzeDomain(input: string) {
     );
   }
 
-  const alerts = await syncInfrastructureAlerts(domainNode!._id.toString());
-
   const detectedChanges = await Promise.all(infrastructureChanges);
+
+  const alerts = await syncInfrastructureAlerts(domainNode!._id.toString());
 
   return {
     domain: domainNode,
@@ -302,5 +319,6 @@ export async function analyzeDomain(input: string) {
     baseline: baselineResult,
     infrastructureChanges: detectedChanges.filter(Boolean),
     temporalAnomalies,
+    rdapError,
   };
 }

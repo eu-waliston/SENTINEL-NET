@@ -130,7 +130,7 @@ export async function updateBehaviorBaseline({
     },
     {
       upsert: true,
-      new: true,
+      returnDocument: "after",
       setDefaultsOnInsert: true,
     },
   );

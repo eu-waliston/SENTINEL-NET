@@ -61,7 +61,7 @@ export async function discoverRelationship({
     },
     {
       upsert: true,
-      new: true,
+      returnDocument: "after",
     },
   );
 

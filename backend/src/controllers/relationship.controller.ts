@@ -84,7 +84,7 @@ export async function createRelationship(
           }
         },
         {
-          new: true,
+          returnDocument: "after",
           upsert: true
         }
       );

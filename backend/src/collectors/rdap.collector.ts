@@ -1,96 +1,192 @@
-import {
-  RDAPObservation
+import type {
+    RDAPObservation
 } from "../types/intelligence.types.js";
 
 import type {
-  IntelligenceSource
+    IntelligenceSource
 } from "../types/intelligence-source.types.js";
 
-export async function collectRDAP(
-  domain: string
-): Promise<RDAPObservation> {
-  const response = await fetch(
-    `https://rdap.org/domain/${encodeURIComponent(domain)}`
-  );
+import { normalizeDomain } from "../utils/normalize.js";
 
-  if (!response.ok) {
-    throw new Error(
-      `RDAP request failed: ${response.status}`
-    );
-  }
-
-  const data = await response.json();
-
-  const nameservers =
-    Array.isArray(data.nameservers)
-      ? data.nameservers
-          .map(
-            (item: { ldhName?: string }) =>
-              item.ldhName
-          )
-          .filter(Boolean)
-      : [];
-
-  return {
-    query: domain,
-    type: "DOMAIN",
-
-    handle: data.handle,
-
-    name: data.ldhName,
-
-    nameservers,
-
-    collectedAt: new Date(),
-
-    source: "rdap.org"
-  };
+interface RdapBootstrap {
+    services: [string[], string[]][];
 }
 
+interface RdapResponse {
+    handle?: string;
+    ldhName?: string;
+    nameservers?: {
+        ldhName?: string;
+    }[];
+}
 
+let bootstrapCache: {
+    data: RdapBootstrap;
+    expiresAt: number;
+} | null = null;
 
-export const rdapSource:
-  IntelligenceSource<RDAPObservation> = {
+const BOOTSTRAP_URL = "https://data.iana.org/rdap/dns.json";
 
-  name: "rdap.org",
+const REQUEST_HEADERS = {
+    Accept: "application/rdap+json, application/json",
+    "User-Agent": "SentinelNet/1.0"
+};
 
-  async collect(
-    domain: string
-  ): Promise<RDAPObservation> {
-
-    const response = await fetch(
-      `https://rdap.org/domain/${encodeURIComponent(domain)}`
-    );
-
-    if (!response.ok) {
-      throw new Error(
-        `RDAP request failed: ${response.status}`
-      );
+async function getBootstrap(): Promise<RdapBootstrap> {
+    if (
+        bootstrapCache &&
+        bootstrapCache.expiresAt > Date.now()
+    ) {
+        return bootstrapCache.data;
     }
 
-    const data = await response.json();
+    const response = await fetch(BOOTSTRAP_URL, {
+        headers: {
+            Accept: "application/json",
+            "User-Agent": "SentinelNet/1.0"
+        },
+        signal: AbortSignal.timeout(10000)
+    });
 
-    const nameservers =
-      Array.isArray(data.nameservers)
-        ? data.nameservers
-            .map(
-              (item: { ldhName?: string }) =>
-                item.ldhName
-            )
-            .filter(Boolean)
-        : [];
+    if (!response.ok) {
+        throw new Error(
+            `IANA bootstrap request failed: HTTP ${response.status}`
+        );
+    }
 
-    return {
-      query: domain,
-      type: "DOMAIN",
+    const data = await response.json() as RdapBootstrap;
 
-      handle: data.handle,
-      name: data.ldhName,
+    if (!Array.isArray(data.services)) {
+        throw new Error("Invalid IANA RDAP bootstrap response");
+    }
 
-      nameservers,
+    const cacheControl = response.headers.get("cache-control");
+    const maxAge = cacheControl?.match(/max-age=(\d+)/i);
 
-      collectedAt: new Date(),
-      source: "rdap.org"
+    const expiresHeader = response.headers.get("expires");
+
+    const ttl = maxAge
+        ? Number(maxAge[1]) * 1000
+        : expiresHeader
+            ? Math.max(Date.parse(expiresHeader) - Date.now(), 0)
+            : 6 * 60 * 60 * 1000;
+
+    bootstrapCache = {
+        data,
+        expiresAt: Date.now() + (ttl || 60_000)
     };
-  }
+
+    return data;
+}
+
+async function getRdapServers(domain: string): Promise<string[]> {
+    const bootstrap = await getBootstrap();
+
+    const matches = bootstrap.services.flatMap(
+        ([domains, urls]) =>
+            domains
+                .filter((suffix) =>
+                    domain === suffix ||
+                    domain.endsWith(`.${suffix}`)
+                )
+                .map((suffix) => ({
+                    suffix,
+                    urls
+                }))
+    );
+
+    // RFC 9224: utiliza a correspondência de domínio mais específica.
+    matches.sort(
+        (a, b) => b.suffix.length - a.suffix.length
+    );
+
+    const bestMatch = matches[0];
+
+    if (!bestMatch) {
+        throw new Error(
+            `No RDAP server registered in IANA for domain: ${domain}`
+        );
+    }
+
+    const secureUrls = bestMatch.urls.filter(
+        (url) => url.startsWith("https://")
+    );
+
+    if (!secureUrls.length) {
+        throw new Error(
+            `No HTTPS RDAP server available for TLD: ${bestMatch.suffix}`
+        );
+    }
+
+    return secureUrls;
+}
+
+async function queryRdap(
+    baseUrl: string,
+    domain: string
+): Promise<RdapResponse> {
+    const endpoint =
+        `${baseUrl.replace(/\/+$/, "")}/domain/${encodeURIComponent(domain)}`;
+
+    const response = await fetch(endpoint, {
+        headers: REQUEST_HEADERS,
+        signal: AbortSignal.timeout(12000)
+    });
+
+    if (!response.ok) {
+        throw new Error(
+            `RDAP server ${new URL(baseUrl).hostname} returned HTTP ${response.status}`
+        );
+    }
+
+    return response.json() as Promise<RdapResponse>;
+}
+
+export async function collectRDAP(
+    input: string
+): Promise<RDAPObservation> {
+    const domain = normalizeDomain(input);
+    const servers = await getRdapServers(domain);
+
+    let lastError: unknown;
+
+    for (const server of servers) {
+        try {
+            const data = await queryRdap(server, domain);
+
+            const nameservers = Array.isArray(data.nameservers)
+                ? data.nameservers
+                    .map((item) => item.ldhName)
+                    .filter((value): value is string => Boolean(value))
+                : [];
+
+            return {
+                query: domain,
+                type: "DOMAIN",
+                handle: data.handle,
+                name: data.ldhName,
+                nameservers,
+                collectedAt: new Date(),
+                source: new URL(server).hostname
+            };
+        } catch (error) {
+            lastError = error;
+        }
+    }
+
+    throw new Error(
+        `All authoritative RDAP servers failed for ${domain}: ${
+            lastError instanceof Error
+                ? lastError.message
+                : String(lastError)
+        }`
+    );
+}
+
+export const rdapSource: IntelligenceSource<RDAPObservation> = {
+    name: "iana-rdap-bootstrap",
+
+    async collect(target: string): Promise<RDAPObservation> {
+        return collectRDAP(target);
+    }
 };
