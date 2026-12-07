@@ -23,7 +23,7 @@ export interface RiskFinding {
 }
 
 export interface RiskAssessmentResult {
-    InfrastructureId: Types.ObjectId;
+    infrastructureId: Types.ObjectId;
     riskScore: number;
     confidence: number;
     level: RiskLevel;

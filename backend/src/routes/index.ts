@@ -10,6 +10,8 @@ import relationshipRoutes from "./relationship.routes.js";
 
 import dashboardRoutes from "./dashboard.routes.js";
 
+import blockingRoutes from "./blocking.routes.js";
+
 const router = Router();
 
 router.use("/health", healthRoutes);
@@ -21,5 +23,7 @@ router.use("/relationships", relationshipRoutes);
 router.use("/risk", riskRoutes);
 
 router.use("/dashboard", dashboardRoutes);
+
+router.use("/blocking", blockingRoutes);
 
 export default router;

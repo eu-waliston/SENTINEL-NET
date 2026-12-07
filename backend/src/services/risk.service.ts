@@ -153,7 +153,7 @@ export async function assessInfrastructureRisk(
   const assessment = calculateRisk(reasons, hasEvidence);
 
   const result: RiskAssessmentResult = {
-    InfrastructureId: infrastructure._id,
+    infrastructureId: infrastructure._id,
     ...assessment,
     reasons,
     evaluatedAt: new Date(),
