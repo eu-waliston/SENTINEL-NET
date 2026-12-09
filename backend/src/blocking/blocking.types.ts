@@ -4,7 +4,9 @@ export type BlockingRuleStatus =
   | "PENDING_APPROVAL"
   | "APPROVED"
   | "REJECTED"
-  | "SIMULATED";
+  | "SIMULATED"
+  | "UNBLOCKING"
+  | "UNBLOCKED";
 
 export type BlockingAuditEvent =
   | "REQUESTED"
@@ -12,7 +14,10 @@ export type BlockingAuditEvent =
   | "REJECTED"
   | "SIMULATED"
   | "ALLOWLIST_ADDED"
-  | "ALLOWLIST_REMOVED";
+  | "ALLOWLIST_REMOVED"
+  | "UNBLOCK_REQUESTED"
+  | "UNBLOCKED"
+  | "UNBLOCK_FAILED";
 
 export interface BlockingSimulationInput {
   ruleId: string;

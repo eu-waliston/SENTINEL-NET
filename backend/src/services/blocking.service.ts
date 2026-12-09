@@ -12,6 +12,10 @@ import { BlockingAudit } from "../models/blocking-audit.model.js";
 import { evaluateBlockingPolicy } from "../blocking/blocking.policy.js";
 import { dryRunProvider } from "../blocking/providers/dry-run.provider.js";
 
+import { CloudflareGatewayProvider } from "../blocking/providers/cloudflare-gateway.provider.js";
+
+import type { ProviderRemovalResult } from "../blocking/providers/blocking-provider.types.js";
+
 import type {
   BlockingAssetType,
   BlockingAuditEvent,
@@ -444,6 +448,8 @@ export async function listBlockingRules(status?: string) {
       "APPROVED",
       "REJECTED",
       "SIMULATED",
+      "UNBLOCKING",
+      "UNBLOCKED",
     ];
 
     if (!allowedStatuses.includes(status)) {
@@ -549,4 +555,197 @@ export async function listBlockingAudit(ruleId?: string) {
     .sort({ createdAt: -1 })
     .limit(100)
     .lean();
+}
+
+export async function unblockBlockingRule(
+  ruleId: string,
+  unblockingReason: string,
+) {
+  validateObjectId(ruleId);
+
+  const reason = unblockingReason?.trim();
+
+  if (!reason || reason.length < 8 || reason.length > 500) {
+    throw new BlockingServiceError(
+      "Unblocking reason must contain between 8 and 500 characters.",
+      400,
+      "INVALID_UNBLOCK_REASON",
+    );
+  }
+
+  const rule = await BlockingRule.findById(ruleId);
+
+  if (!rule) {
+    throw new BlockingServiceError(
+      "Blocking rule not found.",
+      404,
+      "RULE_NOT_FOUND",
+    );
+  }
+
+  if (rule.status !== "APPROVED") {
+    throw new BlockingServiceError(
+      "Only approved rules can be withdrawn.",
+      409,
+      "INVALID_RULE_STATUS",
+    );
+  }
+
+  // Claim atômico: impede duas retiradas simultâneas da mesma regra.
+  const claimed = await BlockingRule.findOneAndUpdate(
+    {
+      _id: ruleId,
+      status: "APPROVED",
+    },
+    {
+      $set: {
+        status: "UNBLOCKING",
+        unblockingReason: reason,
+        unblockedBy: "api-client",
+      },
+    },
+    {
+      returnDocument: "after",
+    },
+  );
+
+  if (!claimed) {
+    throw new BlockingServiceError(
+      "Rule is already being processed or is no longer approved.",
+      409,
+      "UNBLOCK_CONFLICT",
+    );
+  }
+
+  try {
+    await writeAudit({
+      ruleId: claimed._id,
+      infrastructureId: claimed.infrastructureId,
+      event: "UNBLOCK_REQUESTED",
+      details: { reason },
+    });
+  } catch (error) {
+    await BlockingRule.findOneAndUpdate(
+      { _id: claimed._id, status: "UNBLOCKING" },
+      {
+        $set: { status: "APPROVED" },
+        $unset: {
+          unblockingReason: 1,
+          unblockedBy: 1,
+        },
+      },
+    );
+
+    throw error;
+  }
+
+  let providerResult: ProviderRemovalResult;
+
+  try {
+    // Não retirar o indicador se outra regra aprovada ainda depender dele.
+    const anotherActiveRule = await BlockingRule.exists({
+      _id: { $ne: claimed._id },
+      assetType: claimed.assetType,
+      assetValue: claimed.assetValue,
+      status: { $in: ["APPROVED", "UNBLOCKING"] },
+    });
+
+    if (anotherActiveRule) {
+      providerResult = {
+        provider: "cloudflare-gateway",
+        assetType: claimed.assetType,
+        assetValue: claimed.assetValue,
+        removed: false,
+        message:
+          "Indicator retained because another active rule references this asset.",
+        removedAt: new Date(),
+      };
+    } else {
+      const provider = CloudflareGatewayProvider.fromEnv();
+
+      providerResult = await provider.removeIndicator(
+        claimed.assetType,
+        claimed.assetValue,
+      );
+    }
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Unknown provider error";
+
+    await BlockingRule.findOneAndUpdate(
+      { _id: claimed._id, status: "UNBLOCKING" },
+      {
+        $set: { status: "APPROVED" },
+        $unset: {
+          unblockingReason: 1,
+          unblockedBy: 1,
+        },
+      },
+    );
+
+    await writeAudit({
+      ruleId: claimed._id,
+      infrastructureId: claimed.infrastructureId,
+      event: "UNBLOCK_FAILED",
+      details: {
+        reason,
+        error: message,
+      },
+    });
+
+    throw new BlockingServiceError(
+      `Cloudflare withdrawal failed: ${message}`,
+      502,
+      "PROVIDER_UNBLOCK_FAILED",
+    );
+  }
+
+  const completed = await BlockingRule.findOneAndUpdate(
+    {
+      _id: claimed._id,
+      status: "UNBLOCKING",
+    },
+    {
+      $set: {
+        status: "UNBLOCKED",
+        unblockedAt: new Date(),
+        providerRemovalResult: providerResult,
+      },
+    },
+    {
+      returnDocument: "after",
+    },
+  );
+
+  if (!completed) {
+    // O estado permanece UNBLOCKING para reconciliação.
+    await writeAudit({
+      ruleId: claimed._id,
+      infrastructureId: claimed.infrastructureId,
+      event: "UNBLOCK_FAILED",
+      details: {
+        reason,
+        phase: "DATABASE_RECONCILIATION",
+        providerResult,
+      },
+    });
+
+    throw new BlockingServiceError(
+      "Provider operation completed, but rule state needs reconciliation.",
+      409,
+      "UNBLOCK_RECONCILIATION_REQUIRED",
+    );
+  }
+
+  await writeAudit({
+    ruleId: completed._id,
+    infrastructureId: completed.infrastructureId,
+    event: "UNBLOCKED",
+    details: {
+      reason,
+      providerResult,
+    },
+  });
+
+  return completed;
 }

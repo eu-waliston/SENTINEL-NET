@@ -13,6 +13,8 @@ import {
   listBlockingAudit,
 } from "../services/blocking.service.js";
 
+import { unblockBlockingRule } from "../services/blocking.service.js";
+
 function handleError(error: unknown, res: Response, next: NextFunction): void {
   if (error instanceof BlockingServiceError) {
     res.status(error.statusCode).json({
@@ -72,8 +74,6 @@ export async function rejectBlockingRequest(
 ): Promise<void> {
   try {
     const { reason } = req.body;
-
-    
 
     const rule = await rejectBlockingRule(req.params.id as string, reason);
 
@@ -197,6 +197,26 @@ export async function getBlockingAudit(
       success: true,
       count: events.length,
       data: events,
+    });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+export async function unblockBlockingRequest(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const { reason } = req.body ?? {};
+
+    const rule = await unblockBlockingRule(req.params.id as string, reason);
+
+    res.status(200).json({
+      success: true,
+      message: "Blocking rule withdrawn.",
+      data: rule,
     });
   } catch (error) {
     handleError(error, res, next);

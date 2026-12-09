@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { blockingAdminMiddleware } from "../middleware/blocking-admin.middleware";
 
 import {
   createBlockingRequest,
@@ -10,7 +11,15 @@ import {
   createBlockingAllowlistEntry,
   deleteBlockingAllowlistEntry,
   getBlockingAudit,
+  unblockBlockingRequest,
 } from "../controllers/blocking.controller.js";
+
+
+import {
+  cloudflareStatus,
+  setupCloudflare,
+  syncCloudflare,
+} from "../controllers/blocking-provider.controller";
 
 const router = Router();
 
@@ -23,6 +32,12 @@ router.patch("/rules/:id/reject", rejectBlockingRequest);
 
 router.post("/rules/:id/simulate", simulateBlockingRequest);
 
+router.post(
+  "/rules/:id/unblock",
+  blockingAdminMiddleware,
+  unblockBlockingRequest,
+);
+
 // Allowlist
 router.get("/allowlist", getBlockingAllowlist);
 router.post("/allowlist", createBlockingAllowlistEntry);
@@ -30,5 +45,13 @@ router.delete("/allowlist/:id", deleteBlockingAllowlistEntry);
 
 // Audit
 router.get("/audit", getBlockingAudit);
+
+router.use("/providers", blockingAdminMiddleware);
+
+router.get("/providers/cloudflare/status", cloudflareStatus);
+
+router.post("/providers/cloudflare/setup", setupCloudflare);
+
+router.post("/providers/cloudflare/sync", syncCloudflare);
 
 export default router;

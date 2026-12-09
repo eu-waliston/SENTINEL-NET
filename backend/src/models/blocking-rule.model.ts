@@ -29,10 +29,28 @@ export interface IBlockingRule extends Document {
   rejectionReason?: string;
 
   providerResult?: BlockingSimulationResult;
+
+  // Unblocking
+  unblockedAt?: Date;
+  unblockedBy?: string;
+  unblockingReason?: string;
+  providerRemovalResult?: Record<string, unknown> | null;
 }
 
 const blockingRuleSchema = new Schema<IBlockingRule>(
   {
+    unblockedAt: Date,
+    unblockedBy: String,
+
+    unblockingReason: {
+      type: String,
+      maxlength: 500,
+    },
+
+    providerRemovalResult: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
     infrastructureId: {
       type: Schema.Types.ObjectId,
       ref: "Infrastructure",
@@ -84,7 +102,14 @@ const blockingRuleSchema = new Schema<IBlockingRule>(
 
     status: {
       type: String,
-      enum: ["PENDING_APPROVAL", "APPROVED", "REJECTED", "SIMULATED"],
+      enum: [
+        "PENDING_APPROVAL",
+        "APPROVED",
+        "REJECTED",
+        "SIMULATED",
+        "UNBLOCKING",
+        "UNBLOCKED",
+      ],
       default: "PENDING_APPROVAL",
       index: true,
     },
