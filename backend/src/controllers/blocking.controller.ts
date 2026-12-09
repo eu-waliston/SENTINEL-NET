@@ -15,6 +15,12 @@ import {
 
 import { unblockBlockingRule } from "../services/blocking.service.js";
 
+import {
+  queryBlockingAudit,
+  summarizeBlockingAudit,
+  BlockingAuditQueryError,
+} from "../services/blocking-audit.service.js";
+
 function handleError(error: unknown, res: Response, next: NextFunction): void {
   if (error instanceof BlockingServiceError) {
     res.status(error.statusCode).json({
@@ -188,10 +194,20 @@ export async function getBlockingAudit(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const ruleId =
-      typeof req.query.ruleId === "string" ? req.query.ruleId : undefined;
+    const queryValue = (value: unknown): string | undefined =>
+      typeof value === "string" ? value : undefined;
 
-    const events = await listBlockingAudit(ruleId);
+    const events = await queryBlockingAudit({
+      ruleId: queryValue(req.query.ruleId),
+      infrastructureId: queryValue(req.query.infrastructureId),
+      event: queryValue(req.query.event),
+      actor: queryValue(req.query.actor),
+      provider: queryValue(req.query.provider),
+      result: queryValue(req.query.result),
+      from: queryValue(req.query.from),
+      to: queryValue(req.query.to),
+      limit: queryValue(req.query.limit),
+    });
 
     res.status(200).json({
       success: true,
@@ -199,7 +215,54 @@ export async function getBlockingAudit(
       data: events,
     });
   } catch (error) {
-    handleError(error, res, next);
+    if (error instanceof BlockingAuditQueryError) {
+      res.status(400).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+      return;
+    }
+
+    next(error);
+  }
+}
+
+export async function getBlockingAuditSummary(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const queryValue = (value: unknown): string | undefined =>
+      typeof value === "string" ? value : undefined;
+
+    const summary = await summarizeBlockingAudit({
+      ruleId: queryValue(req.query.ruleId),
+      infrastructureId: queryValue(req.query.infrastructureId),
+      event: queryValue(req.query.event),
+      actor: queryValue(req.query.actor),
+      provider: queryValue(req.query.provider),
+      result: queryValue(req.query.result),
+      from: queryValue(req.query.from),
+      to: queryValue(req.query.to),
+    });
+
+    res.status(200).json({
+      success: true,
+      data: summary,
+    });
+  } catch (error) {
+    if (error instanceof BlockingAuditQueryError) {
+      res.status(400).json({
+        success: false,
+        code: error.code,
+        message: error.message,
+      });
+      return;
+    }
+
+    next(error);
   }
 }
 

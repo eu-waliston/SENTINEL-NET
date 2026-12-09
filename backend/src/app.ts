@@ -8,6 +8,8 @@ import { env } from "./config/env.js";
 import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
 import { errorMiddleware } from "./middleware/error.middleware.js";
 
+import { requestContextMiddleware } from "./middleware/request-context.middleware.js";
+
 const app = express();
 
 app.use(helmet());
@@ -19,6 +21,8 @@ app.use(
 )
 
 app.use(express.json())
+
+app.use(requestContextMiddleware);
 
 app.get("/", (_req, res) => {
     res.json({

@@ -1,27 +1,33 @@
 import { Router } from "express";
-import { blockingAdminMiddleware } from "../middleware/blocking-admin.middleware";
 
 import {
   createBlockingRequest,
   approveBlockingRequest,
   rejectBlockingRequest,
   simulateBlockingRequest,
+  unblockBlockingRequest,
   getBlockingRules,
   getBlockingAllowlist,
   createBlockingAllowlistEntry,
   deleteBlockingAllowlistEntry,
   getBlockingAudit,
-  unblockBlockingRequest,
+  getBlockingAuditSummary,
 } from "../controllers/blocking.controller.js";
-
 
 import {
   cloudflareStatus,
   setupCloudflare,
   syncCloudflare,
-} from "../controllers/blocking-provider.controller";
+} from "../controllers/blocking-provider.controller.js";
+
+import {
+  blockingAdminMiddleware,
+} from "../middleware/blocking-admin.middleware.js";
 
 const router = Router();
+
+// Todas as operações administrativas exigem autenticação.
+router.use(blockingAdminMiddleware);
 
 // Blocking rules
 router.get("/rules", getBlockingRules);
@@ -31,12 +37,7 @@ router.patch("/rules/:id/approve", approveBlockingRequest);
 router.patch("/rules/:id/reject", rejectBlockingRequest);
 
 router.post("/rules/:id/simulate", simulateBlockingRequest);
-
-router.post(
-  "/rules/:id/unblock",
-  blockingAdminMiddleware,
-  unblockBlockingRequest,
-);
+router.post("/rules/:id/unblock", unblockBlockingRequest);
 
 // Allowlist
 router.get("/allowlist", getBlockingAllowlist);
@@ -44,14 +45,12 @@ router.post("/allowlist", createBlockingAllowlistEntry);
 router.delete("/allowlist/:id", deleteBlockingAllowlistEntry);
 
 // Audit
+router.get("/audit/summary", getBlockingAuditSummary);
 router.get("/audit", getBlockingAudit);
 
-router.use("/providers", blockingAdminMiddleware);
-
+// Providers
 router.get("/providers/cloudflare/status", cloudflareStatus);
-
 router.post("/providers/cloudflare/setup", setupCloudflare);
-
 router.post("/providers/cloudflare/sync", syncCloudflare);
 
 export default router;

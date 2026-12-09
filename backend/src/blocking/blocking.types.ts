@@ -8,16 +8,34 @@ export type BlockingRuleStatus =
   | "UNBLOCKING"
   | "UNBLOCKED";
 
-export type BlockingAuditEvent =
-  | "REQUESTED"
-  | "APPROVED"
-  | "REJECTED"
-  | "SIMULATED"
-  | "ALLOWLIST_ADDED"
-  | "ALLOWLIST_REMOVED"
-  | "UNBLOCK_REQUESTED"
-  | "UNBLOCKED"
-  | "UNBLOCK_FAILED";
+export const BLOCKING_AUDIT_EVENTS = [
+  "REQUESTED",
+  "APPROVED",
+  "REJECTED",
+  "SIMULATED",
+  "ALLOWLIST_ADDED",
+  "ALLOWLIST_REMOVED",
+  "UNBLOCK_REQUESTED",
+  "UNBLOCKED",
+  "UNBLOCK_FAILED",
+  "AUTH_REJECTED",
+  "PROVIDER_HEALTH_CHECKED",
+  "PROVIDER_SETUP_COMPLETED",
+  "PROVIDER_SETUP_FAILED",
+  "PROVIDER_SYNC_STARTED",
+  "PROVIDER_SYNC_COMPLETED",
+  "PROVIDER_SYNC_FAILED",
+] as const;
+
+export type BlockingAuditEvent = (typeof BLOCKING_AUDIT_EVENTS)[number];
+
+export type BlockingAuditResult = "INFO" | "SUCCESS" | "FAILURE";
+
+export type BlockingAuditResource =
+  | "BLOCKING_RULE"
+  | "INFRASTRUCTURE"
+  | "ALLOWLIST"
+  | "PROVIDER";
 
 export interface BlockingSimulationInput {
   ruleId: string;

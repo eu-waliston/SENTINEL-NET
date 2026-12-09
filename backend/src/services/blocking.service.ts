@@ -16,6 +16,8 @@ import { CloudflareGatewayProvider } from "../blocking/providers/cloudflare-gate
 
 import type { ProviderRemovalResult } from "../blocking/providers/blocking-provider.types.js";
 
+import { recordBlockingAudit } from "./blocking-audit.service.js";
+
 import type {
   BlockingAssetType,
   BlockingAuditEvent,
@@ -103,13 +105,8 @@ async function writeAudit(input: {
   event: BlockingAuditEvent;
   details?: Record<string, unknown>;
 }) {
-  await BlockingAudit.create({
-    ...input,
-    actor: "api-client",
-    details: input.details ?? {},
-  });
+  await recordBlockingAudit(input);
 }
-
 async function assertRuleStillEligible(rule: {
   infrastructureId: Types.ObjectId;
   riskAssessmentId: Types.ObjectId;

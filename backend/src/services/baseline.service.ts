@@ -6,6 +6,8 @@ import { Anomaly } from "../models/anomaly.model.js";
 
 import type { DNSObservation } from "../types/intelligence.types.js";
 
+
+
 interface BaselineInput {
   infrastructureId: string;
   observation: DNSObservation;

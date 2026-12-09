@@ -489,13 +489,13 @@ Confidence: 91%
 
 ## Módulo 7 — Dashboard
 
-- [ ] Dashboard operacional
-- [ ] Lista de indicadores
-- [ ] Risk Score
-- [ ] Grafo de infraestrutura
-- [ ] Timeline
-- [ ] Página de investigação
-- [ ] Visualização de evidências
+- [ok] Dashboard operacional
+- [ok] Lista de indicadores
+- [ok] Risk Score
+- [ok] Grafo de infraestrutura
+- [ok] Timeline
+- [ok] Página de investigação
+- [ok] Visualização de evidências
 
 ---
 
