@@ -35,3 +35,34 @@ export interface ProviderRemovalResult {
   unblockingReason?: string;
   providerRemovalResult?: ProviderRemovalResult;
 }
+
+export interface ProviderListDrift {
+  desiredCount: number;
+  observedCount: number;
+  missing: string[];
+  staleManaged: string[];
+  unmanagedPreserved: number;
+}
+
+export interface ProviderDriftReport {
+  provider: string;
+  status: "IN_SYNC" | "DRIFT_DETECTED";
+  domains: ProviderListDrift;
+  ips: ProviderListDrift;
+  checkedAt: Date;
+}
+
+export interface ProviderReconciliationResult {
+  provider: string;
+  status: "IN_SYNC" | "RECONCILED";
+  before: ProviderDriftReport;
+  after: ProviderDriftReport;
+  applied: {
+    domainsAdded: number;
+    domainsRemoved: number;
+    ipsAdded: number;
+    ipsRemoved: number;
+  };
+  policiesModified: false;
+  reconciledAt: Date;
+}

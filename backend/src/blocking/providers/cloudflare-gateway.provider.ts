@@ -4,6 +4,8 @@ import type {
   ProviderSetupResult,
   ProviderSyncResult,
   ProviderRemovalResult,
+  ProviderDriftReport,
+  ProviderReconciliationResult,
 } from "./blocking-provider.types";
 
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
@@ -36,6 +38,74 @@ interface CloudflareRule {
 interface CloudflareListItem {
   value: string;
   description?: string;
+}
+
+const SENTINELNET_ITEM_PREFIX = "SentinelNet:";
+
+export interface ListReconciliationPlan {
+  append: CloudflareListItem[];
+  remove: string[];
+  missing: string[];
+  staleManaged: string[];
+  desiredCount: number;
+  observedCount: number;
+  unmanagedPreserved: number;
+}
+
+export function buildListReconciliationPlan(
+  existingItems: CloudflareListItem[],
+  desiredIndicators: BlockingIndicator[],
+): ListReconciliationPlan {
+  const desired = new Map<string, BlockingIndicator>();
+
+  for (const indicator of desiredIndicators) {
+    const key = indicator.assetValue.trim().toLowerCase();
+
+    if (!key) continue;
+
+    if (!desired.has(key)) {
+      desired.set(key, indicator);
+    }
+  }
+
+  const observedValues = new Set(
+    existingItems
+      .filter((item) => Boolean(item.value))
+      .map((item) => item.value.toLowerCase()),
+  );
+
+  const missing = [...desired.entries()]
+    .filter(([key]) => !observedValues.has(key))
+    .map(([, indicator]) => indicator);
+
+  const desiredValues = new Set(desired.keys());
+
+  const managedItems = existingItems.filter((item) =>
+    item.description?.startsWith(SENTINELNET_ITEM_PREFIX),
+  );
+
+  const staleManaged = managedItems
+    .filter((item) => !desiredValues.has(item.value.toLowerCase()))
+    .map((item) => item.value);
+
+  const unmanagedPreserved = existingItems.filter(
+    (item) => !item.description?.startsWith(SENTINELNET_ITEM_PREFIX),
+  ).length;
+
+  return {
+    append: missing.map((indicator) => ({
+      value: indicator.assetValue,
+      description: `${SENTINELNET_ITEM_PREFIX} ${indicator.reason}`,
+    })),
+
+    remove: staleManaged,
+    missing: missing.map((indicator) => indicator.assetValue),
+    staleManaged,
+
+    desiredCount: desired.size,
+    observedCount: existingItems.length,
+    unmanagedPreserved,
+  };
 }
 
 interface CloudflareRulePayload {
@@ -244,70 +314,178 @@ export class CloudflareGatewayProvider {
     };
   }
 
-  private async mergeListItems(
-    listId: string,
-    listName: string,
-    indicators: BlockingIndicator[],
-  ): Promise<number> {
-    const itemsPath = `${this.accountPath()}/gateway/lists/${listId}/items`;
+  private async findManagedList(
+    name: string,
+    expectedType: "DOMAIN" | "IP",
+  ): Promise<CloudflareList> {
+    const lists = await this.getAllPages<CloudflareList>(
+      `${this.accountPath()}/gateway/lists`,
+    );
 
-    const existingItems = await this.getAllPages<CloudflareListItem>(itemsPath);
+    const list = lists.find((item) => item.name === name);
 
-    const merged = new Map<string, CloudflareListItem>();
-
-    for (const item of existingItems) {
-      if (!item.value) continue;
-
-      merged.set(item.value.toLowerCase(), {
-        value: item.value,
-        description: item.description,
-      });
-    }
-
-    for (const indicator of indicators) {
-      const key = indicator.assetValue.toLowerCase();
-
-      merged.set(key, {
-        value: indicator.assetValue,
-        description: `SentinelNet: ${indicator.reason}`,
-      });
-    }
-
-    const items = Array.from(merged.values());
-
-    if (items.length > 0) {
-      await this.request(
-        "PUT",
-        `${this.accountPath()}/gateway/lists/${listId}`,
-        {
-          name: listName,
-          description: "Managed by SentinelNet.",
-          items,
-        },
+    if (!list) {
+      throw new Error(
+        `Cloudflare managed list not found: ${name}. Run setup first.`,
       );
     }
 
-    return indicators.length;
+    if (list.type !== expectedType) {
+      throw new Error(`Cloudflare list ${name} has an incompatible type.`);
+    }
+
+    return list;
   }
 
-  async synchronize(
+  private async prepareListReconciliation(
+    listName: string,
+    listType: "DOMAIN" | "IP",
     indicators: BlockingIndicator[],
-  ): Promise<ProviderSyncResult> {
-    const setup = await this.provision();
+  ) {
+    const list = await this.findManagedList(listName, listType);
 
+    const itemsPath = `${this.accountPath()}/gateway/lists/${list.id}/items`;
+
+    const existingItems = await this.getAllPages<CloudflareListItem>(itemsPath);
+
+    const plan = buildListReconciliationPlan(existingItems, indicators);
+
+    return {
+      list,
+      itemsPath,
+      plan,
+    };
+  }
+
+  private toListDrift(plan: ListReconciliationPlan) {
+    return {
+      desiredCount: plan.desiredCount,
+      observedCount: plan.observedCount,
+      missing: plan.missing,
+      staleManaged: plan.staleManaged,
+      unmanagedPreserved: plan.unmanagedPreserved,
+    };
+  }
+
+  private async applyListReconciliation(
+    listId: string,
+    plan: ListReconciliationPlan,
+  ): Promise<void> {
+    if (plan.append.length === 0 && plan.remove.length === 0) {
+      return;
+    }
+
+    const payload: {
+      append?: CloudflareListItem[];
+      remove?: string[];
+    } = {};
+
+    if (plan.append.length > 0) {
+      payload.append = plan.append;
+    }
+
+    if (plan.remove.length > 0) {
+      payload.remove = plan.remove;
+    }
+
+    await this.request(
+      "PATCH",
+      `${this.accountPath()}/gateway/lists/${listId}`,
+      payload,
+    );
+  }
+
+  async inspectState(
+    indicators: BlockingIndicator[],
+  ): Promise<ProviderDriftReport> {
     const domains = indicators.filter((item) => item.assetType === "DOMAIN");
 
     const ips = indicators.filter((item) => item.assetType === "IP");
 
-    await this.mergeListItems(setup.domainListId, this.domainListName, domains);
+    const [domainState, ipState] = await Promise.all([
+      this.prepareListReconciliation(this.domainListName, "DOMAIN", domains),
 
-    await this.mergeListItems(setup.ipListId, this.ipListName, ips);
+      this.prepareListReconciliation(this.ipListName, "IP", ips),
+    ]);
+
+    const domainDrift = this.toListDrift(domainState.plan);
+    const ipDrift = this.toListDrift(ipState.plan);
+
+    const hasDrift =
+      domainDrift.missing.length > 0 ||
+      domainDrift.staleManaged.length > 0 ||
+      ipDrift.missing.length > 0 ||
+      ipDrift.staleManaged.length > 0;
 
     return {
       provider: "cloudflare-gateway",
-      domainsSynced: domains.length,
-      ipsSynced: ips.length,
-      policiesEnabled: false,
+      status: hasDrift ? "DRIFT_DETECTED" : "IN_SYNC",
+      domains: domainDrift,
+      ips: ipDrift,
+      checkedAt: new Date(),
+    };
+  }
+
+  async reconcile(
+    indicators: BlockingIndicator[],
+  ): Promise<ProviderReconciliationResult> {
+    const domains = indicators.filter((item) => item.assetType === "DOMAIN");
+
+    const ips = indicators.filter((item) => item.assetType === "IP");
+
+    const [domainState, ipState] = await Promise.all([
+      this.prepareListReconciliation(this.domainListName, "DOMAIN", domains),
+
+      this.prepareListReconciliation(this.ipListName, "IP", ips),
+    ]);
+
+    const beforeDomain = this.toListDrift(domainState.plan);
+    const beforeIp = this.toListDrift(ipState.plan);
+
+    const hasDrift =
+      beforeDomain.missing.length > 0 ||
+      beforeDomain.staleManaged.length > 0 ||
+      beforeIp.missing.length > 0 ||
+      beforeIp.staleManaged.length > 0;
+
+    const before: ProviderDriftReport = {
+      provider: "cloudflare-gateway",
+      status: hasDrift ? "DRIFT_DETECTED" : "IN_SYNC",
+      domains: beforeDomain,
+      ips: beforeIp,
+      checkedAt: new Date(),
+    };
+
+    // Corrige domínio e IP separadamente.
+    // Uma falha parcial pode ser corrigida com nova execução.
+    await this.applyListReconciliation(domainState.list.id, domainState.plan);
+
+    await this.applyListReconciliation(ipState.list.id, ipState.plan);
+
+    // Busca novamente o estado real no provedor.
+    const after = await this.inspectState(indicators);
+
+    if (after.status !== "IN_SYNC") {
+      throw new Error(
+        "Cloudflare reconciliation incomplete. Drift remains after applying changes.",
+      );
+    }
+
+    const applied = {
+      domainsAdded: domainState.plan.append.length,
+      domainsRemoved: domainState.plan.remove.length,
+      ipsAdded: ipState.plan.append.length,
+      ipsRemoved: ipState.plan.remove.length,
+    };
+
+    return {
+      provider: "cloudflare-gateway",
+      status: hasDrift ? "RECONCILED" : "IN_SYNC",
+      before,
+      after,
+      applied,
+      policiesModified: false,
+      reconciledAt: new Date(),
     };
   }
 
@@ -343,6 +521,18 @@ export class CloudflareGatewayProvider {
         assetValue,
         removed: false,
         message: "Indicator was not present in the managed list.",
+        removedAt: new Date(),
+      };
+    }
+
+    if (!target.description?.startsWith(SENTINELNET_ITEM_PREFIX)) {
+      return {
+        provider: "cloudflare-gateway",
+        assetType,
+        assetValue,
+        removed: false,
+        message:
+          "Indicator belongs to an external provider or manual entry and was preserved.",
         removedAt: new Date(),
       };
     }

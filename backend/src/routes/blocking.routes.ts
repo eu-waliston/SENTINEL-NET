@@ -18,6 +18,8 @@ import {
   cloudflareStatus,
   setupCloudflare,
   syncCloudflare,
+  inspectCloudflareDrift,
+  reconcileCloudflare,
 } from "../controllers/blocking-provider.controller.js";
 
 import {
@@ -52,5 +54,22 @@ router.get("/audit", getBlockingAudit);
 router.get("/providers/cloudflare/status", cloudflareStatus);
 router.post("/providers/cloudflare/setup", setupCloudflare);
 router.post("/providers/cloudflare/sync", syncCloudflare);
+
+// Provider state reconciliation
+router.get(
+  "/providers/cloudflare/drift",
+  inspectCloudflareDrift,
+);
+
+router.post(
+  "/providers/cloudflare/reconcile",
+  reconcileCloudflare,
+);
+
+// Compatibilidade com a rota anterior.
+router.post(
+  "/providers/cloudflare/sync",
+  syncCloudflare,
+);
 
 export default router;
