@@ -1,3 +1,4 @@
+import { Infrastructure } from "../models/infrastructure.model.js";
 import { RiskAssessment } from "../models/risk-assessment.model.js";
 import type { PriorityBand } from "../risk/risk.types.js";
 
@@ -50,7 +51,7 @@ export async function listPriorityQueue(options: PriorityQueueOptions = {}) {
     },
     {
       $lookup: {
-        from: "infrastructures",
+        from: Infrastructure.collection.name,
         localField: "infrastructureId",
         foreignField: "_id",
         as: "infrastructure"
