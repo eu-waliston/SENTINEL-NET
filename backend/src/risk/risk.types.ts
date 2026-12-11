@@ -88,6 +88,8 @@ export interface ContextualSignal {
 }
 
 export interface ContextualContextSnapshot {
+    ruleRiskScore: number;
+    ruleRiskLevel: RiskLevel;
     evidenceCount: number;
     rootTagCount: number;
     relationshipCount: number;
