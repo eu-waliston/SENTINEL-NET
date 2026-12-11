@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { buildIntelligentPrioritization } from "./priority-engine.js";
+import type { ContextualClassification } from "./risk.types.js";
 import type {
-  ContextualClassification,
   PriorityAlertInput,
   PriorityAnomalyInput
-} from "./risk.types.js";
+} from "./priority-engine.js";
 
 function classification(
   label: ContextualClassification["classification"] = "INSUFFICIENT_DATA",
