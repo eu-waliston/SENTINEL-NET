@@ -69,10 +69,10 @@ def main() -> None:
             "At least two samples per class are required."
         )
 
-    if df[GROUP_COLUMN].nunique() < 5:
+    if df[GROUP_COLUMN].nunique() < 10:
         raise ValueError(
-            "At least five independent group_id values are required "
-            "for a grouped train/test split."
+            "At least ten independent group_id values are required "
+            "to reserve enough groups for a grouped train/test split."
         )
 
     X = df[GRAPH_FEATURE_NAMES]
@@ -80,14 +80,32 @@ def main() -> None:
     groups = df[GROUP_COLUMN]
 
     splitter = GroupShuffleSplit(
-        n_splits=1,
+        n_splits=50,
         test_size=0.2,
         random_state=42,
     )
 
-    train_indices, test_indices = next(
-        splitter.split(X, y, groups=groups)
-    )
+    selected_split = None
+
+    for train_indices, test_indices in splitter.split(X, y, groups=groups):
+        candidate_train_labels = y.iloc[train_indices]
+        candidate_test_labels = y.iloc[test_indices]
+
+        if (
+            candidate_train_labels.nunique() == 2
+            and candidate_test_labels.nunique() == 2
+        ):
+            selected_split = (train_indices, test_indices)
+            break
+
+    if selected_split is None:
+        raise ValueError(
+            "Could not create a group-disjoint split containing both labels "
+            "in train and test. Add more independently labeled groups or "
+            "review group assignment."
+        )
+
+    train_indices, test_indices = selected_split
 
     X_train = X.iloc[train_indices]
     X_test = X.iloc[test_indices]
@@ -95,12 +113,6 @@ def main() -> None:
     y_test = y.iloc[test_indices]
     train_groups = groups.iloc[train_indices]
     test_groups = groups.iloc[test_indices]
-
-    if y_train.nunique() != 2 or y_test.nunique() != 2:
-        raise ValueError(
-            "Grouped split must contain both labels in train and test. "
-            "Add more independently labeled groups or review group assignment."
-        )
 
     if set(train_groups).intersection(set(test_groups)):
         raise RuntimeError("Data leakage detected: group_id overlaps train and test.")
