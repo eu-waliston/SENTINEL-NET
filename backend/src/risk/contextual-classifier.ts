@@ -110,19 +110,14 @@ export function classifyInfrastructureContext(
   ).length;
 
   const highRiskRelatedNodeIds = new Set(
-    input.relationships
-      .filter((relationship) => (relationship.relatedRiskScore ?? 0) >= 65)
-      .map((relationship) => relationship.relatedNodeId)
-      .filter((id): id is string => Boolean(id))
+    input.relationships.flatMap((relationship, index) =>
+      (relationship.relatedRiskScore ?? 0) >= 65
+        ? [relationship.relatedNodeId ?? `relationship:${index}`]
+        : []
+    )
   );
 
-  const highRiskRelatedNodes = input.relationships.some(
-    (relationship) =>
-      !relationship.relatedNodeId &&
-      (relationship.relatedRiskScore ?? 0) >= 65
-  )
-    ? highRiskRelatedNodeIds.size + 1
-    : highRiskRelatedNodeIds.size;
+  const highRiskRelatedNodes = highRiskRelatedNodeIds.size;
 
   const highConfidenceRelationshipCount = input.relationships.filter(
     (relationship) =>
