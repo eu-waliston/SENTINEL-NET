@@ -28,6 +28,7 @@ import {
   MLServiceError,
   predictInfrastructure
 } from "./ml.service.js";
+import type { InfrastructureFeatures } from "./ml.service.js";
 
 const RULES_VERSION = "1.0.0";
 
@@ -120,25 +121,31 @@ export async function assessInfrastructureRisk(
 
   const assessment = calculateRisk(reasons, hasEvidence);
 
+  let features: InfrastructureFeatures | undefined;
   let mlAnalysis: RiskAssessmentResult["mlAnalysis"];
 
   try {
-    const features = await extractInfrastructureFeatures(infrastructureId);
+    features = await extractInfrastructureFeatures(infrastructureId);
     const prediction = await predictInfrastructure(features);
 
     mlAnalysis = buildAvailableMLAnalysis(features, prediction);
   } catch (error) {
     const reason: MLFailureReason = error instanceof MLServiceError
       ? error.code
-      : "FEATURE_EXTRACTION_FAILED";
+      : features
+        ? "SERVICE_UNAVAILABLE"
+        : "FEATURE_EXTRACTION_FAILED";
 
     const safeMessage = error instanceof MLServiceError
       ? error.message
-      : "Unable to extract infrastructure features for ML analysis";
+      : features
+        ? "ML service request failed"
+        : "Unable to extract infrastructure features for ML analysis";
 
     mlAnalysis = buildUnavailableMLAnalysis(
       reason,
-      safeMessage
+      safeMessage,
+      features
     );
 
     console.warn(
