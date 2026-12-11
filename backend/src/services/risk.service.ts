@@ -4,12 +4,14 @@ import { Infrastructure } from "../models/infrastructure.model.js";
 import { Relationship } from "../models/relationship.model.js";
 import { Anomaly } from "../models/anomaly.model.js";
 import { RiskAssessment } from "../models/risk-assessment.model.js";
+import { Alert } from "../models/alert.model.js";
 
 import { calculateRisk } from "../risk/risk.scoring.js";
 import { buildAvailableMLAnalysis, buildUnavailableMLAnalysis } from "../risk/ml-analysis.js";
 import { buildAvailableGraphAnalysis, buildUnavailableGraphAnalysis } from "../risk/graph-analysis.js";
 import { classifyInfrastructureContext } from "../risk/contextual-classifier.js";
 import { buildExplainabilityReport } from "../risk/explainability.js";
+import { buildIntelligentPrioritization } from "../risk/priority-engine.js";
 import { extractGraphFeatures } from "./graph-features.service.js";
 
 import { riskRules } from "../risk/risk.rules.js";
@@ -74,7 +76,7 @@ export async function assessInfrastructureRisk(
       : relationship.source
   );
 
-  const [relatedNodes, openAnomalies] = await Promise.all([
+  const [relatedNodes, openAnomalies, activeAlerts] = await Promise.all([
     Infrastructure.find({
       _id: { $in: relatedIds }
     }).lean(),
@@ -82,7 +84,13 @@ export async function assessInfrastructureRisk(
       infrastructureId: infrastructure._id,
       status: "OPEN"
     })
-      .select("category occurrences")
+      .select("category occurrences lastDetectedAt")
+      .lean(),
+    Alert.find({
+      infrastructureId: infrastructure._id,
+      status: { $ne: "RESOLVED" }
+    })
+      .select("severity occurrences lastDetectedAt")
       .lean()
   ]);
 
@@ -259,6 +267,24 @@ export async function assessInfrastructureRisk(
     evaluatedAt
   });
 
+  const prioritization = buildIntelligentPrioritization({
+    riskScore: assessment.riskScore,
+    confidence: assessment.confidence,
+    decision: assessment.decision,
+    contextualClassification,
+    alerts: activeAlerts.map((alert) => ({
+      severity: alert.severity,
+      occurrences: alert.occurrences,
+      lastDetectedAt: alert.lastDetectedAt
+    })),
+    anomalies: openAnomalies.map((anomaly) => ({
+      category: anomaly.category,
+      occurrences: anomaly.occurrences,
+      lastDetectedAt: anomaly.lastDetectedAt
+    })),
+    evaluatedAt
+  });
+
   const result: RiskAssessmentResult = {
     infrastructureId: infrastructure._id,
     ...assessment,
@@ -268,7 +294,8 @@ export async function assessInfrastructureRisk(
     mlAnalysis,
     graphAnalysis,
     contextualClassification,
-    explainability
+    explainability,
+    prioritization
   };
 
   await RiskAssessment.create(result);
