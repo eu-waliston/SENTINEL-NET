@@ -56,6 +56,58 @@ export interface MLAnalysis {
     evaluatedAt: Date;
 }
 
+export type ContextualClassificationLabel =
+    | "INSUFFICIENT_DATA"
+    | "LOW_RISK"
+    | "SUSPICIOUS"
+    | "HIGH_RISK"
+    | "CONFIRMED_THREAT";
+
+export type ContextualSignalSource =
+    | "RULE_ENGINE"
+    | "GRAPH"
+    | "ANOMALY"
+    | "ML"
+    | "EVIDENCE";
+
+export type ContextualSignalSeverity =
+    | "INFO"
+    | "LOW"
+    | "MEDIUM"
+    | "HIGH"
+    | "CRITICAL";
+
+export interface ContextualSignal {
+    code: string;
+    source: ContextualSignalSource;
+    severity: ContextualSignalSeverity;
+    title: string;
+    description: string;
+    count?: number;
+    value?: number | string;
+}
+
+export interface ContextualContextSnapshot {
+    evidenceCount: number;
+    rootTagCount: number;
+    relationshipCount: number;
+    highConfidenceRelationshipCount: number;
+    confirmedThreatLinks: number;
+    highRiskRelatedNodes: number;
+    openAnomalyCount: number;
+    mlAvailable: boolean;
+    mlMaliciousProbability?: number;
+}
+
+export interface ContextualClassification {
+    classification: ContextualClassificationLabel;
+    summary: string;
+    classifierVersion: string;
+    context: ContextualContextSnapshot;
+    signals: ContextualSignal[];
+    evaluatedAt: Date;
+}
+
 export interface RiskAssessmentResult {
     infrastructureId: Types.ObjectId;
     riskScore: number;
@@ -66,4 +118,5 @@ export interface RiskAssessmentResult {
     evaluatedAt: Date;
     rulesVersion: string;
     mlAnalysis: MLAnalysis;
+    contextualClassification: ContextualClassification;
 }
