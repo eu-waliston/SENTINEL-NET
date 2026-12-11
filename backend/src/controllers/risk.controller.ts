@@ -10,6 +10,7 @@ import mongoose from "mongoose";
 import { RiskAssessment } from "../models/risk-assessment.model.js";
 import { assessInfrastructureRisk } from "../services/risk.service.js";
 import { listPriorityQueue } from "../services/prioritization.service.js";
+import { createAnalystAssistantBrief } from "../services/analyst-assistant.service.js";
 import type { PriorityBand } from "../risk/risk.types.js";
 
 export async function analyzeRisk(
@@ -91,6 +92,42 @@ export async function getRiskPriorities(
     }
 }
 
+
+
+export async function getAnalystAssistantBrief(
+    req: Request,
+    res: Response,
+    next: NextFunction
+): Promise<void> {
+    try {
+        const { id } = req.params;
+
+        if (typeof id !== "string" || !mongoose.isValidObjectId(id)) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid infrastructure ID"
+            });
+            return;
+        }
+
+        const data = await createAnalystAssistantBrief(id);
+
+        if (!data) {
+            res.status(404).json({
+                success: false,
+                message: "Infrastructure or risk assessment not found. Run a risk analysis first."
+            });
+            return;
+        }
+
+        res.status(200).json({
+            success: true,
+            data
+        });
+    } catch (error) {
+        next(error);
+    }
+}
 
 export async function getRiskExplanation(
     req: Request,
