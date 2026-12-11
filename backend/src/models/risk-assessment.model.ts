@@ -127,6 +127,12 @@ const contextualClassificationSchema = new Schema<ContextualClassification>(
         summary: { type: String, required: true },
         classifierVersion: { type: String, required: true },
         context: {
+            ruleRiskScore: { type: Number, required: true, min: 0, max: 100 },
+            ruleRiskLevel: {
+                type: String,
+                enum: ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+                required: true
+            },
             evidenceCount: { type: Number, required: true, min: 0 },
             rootTagCount: { type: Number, required: true, min: 0 },
             relationshipCount: { type: Number, required: true, min: 0 },
