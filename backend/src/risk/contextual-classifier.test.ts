@@ -150,6 +150,30 @@ test("does not use a validated ML probability below its configured decision thre
   assert.equal(result.classification, "LOW_RISK");
 });
 
+test("records experimental graph ML output without changing contextual classification", () => {
+  const result = classifyInfrastructureContext(
+    baseInput({
+      graphAnalysis: {
+        status: "AVAILABLE",
+        prediction: 1,
+        scores: { legitimate: 0.08, malicious: 0.92 },
+        modelVersion: "graph-1.0.0",
+        threshold: 0.5,
+        modelStatus: "experimental",
+        evaluatedAt: new Date()
+      }
+    })
+  );
+
+  assert.equal(result.classification, "LOW_RISK");
+  const graphSignal = result.signals.find(
+    (signal) => signal.code === "GRAPH_ML_MALICIOUS_PROBABILITY"
+  );
+
+  assert.ok(graphSignal);
+  assert.equal(graphSignal?.severity, "INFO");
+});
+
 test("combines open anomalies and multiple unique high-risk graph neighbors", () => {
   const result = classifyInfrastructureContext(
     baseInput({
