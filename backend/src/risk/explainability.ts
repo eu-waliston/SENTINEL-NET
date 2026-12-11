@@ -77,7 +77,7 @@ function describeModelOutput(
     ...(typeof probability === "number"
       ? { maliciousProbability: Number(probability.toFixed(4)) }
       : {}),
-    ...(typeof analysis.threshold === "number'
+    ...(typeof analysis.threshold === "number"
       ? { threshold: analysis.threshold }
       : {}),
     influencedClassification,
@@ -226,6 +226,12 @@ export function buildExplainabilityReport(
   return {
     schemaVersion: "1.0.0",
     summary: input.contextualClassification.summary,
+    assessment: {
+      confidence: input.confidence,
+      level: input.level,
+      decision: input.decision,
+      contextualClassification: input.contextualClassification.classification
+    },
     methodology:
       "The numeric risk score is the capped sum of unique rule findings. Rule confidence is the mean confidence of those findings. Contextual classification combines rule results with stored evidence, graph relationships, open anomalies and eligible validated ML signals. ML probabilities are kept separate from the numeric rule score.",
     riskScoreBreakdown: {
