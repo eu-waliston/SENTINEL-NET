@@ -44,3 +44,19 @@ def test_graph_prediction_rejects_zero_nodes():
     )
 
     assert response.status_code == 422
+
+
+
+def test_graph_prediction_returns_503_when_model_is_not_trained(monkeypatch):
+    def unavailable_model(_features):
+        raise RuntimeError("Graph ML model is not trained")
+
+    monkeypatch.setattr("src.main.predict_graph", unavailable_model)
+
+    response = client.post(
+        "/graph/predict",
+        json=VALID_GRAPH_REQUEST,
+    )
+
+    assert response.status_code == 503
+    assert "Graph ML model is not trained" in response.json()["detail"]
