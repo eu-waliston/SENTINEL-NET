@@ -82,9 +82,7 @@ function highestSeverity(
 ): PriorityAlertSeverity | undefined {
   const severities = [
     ...alerts.map((alert) => alert.severity),
-    ...(!alerts.length
-      ? anomalies.map((anomaly) => severityForAnomaly(anomaly.category))
-      : [])
+    ...anomalies.map((anomaly) => severityForAnomaly(anomaly.category))
   ];
 
   return severities.sort(
