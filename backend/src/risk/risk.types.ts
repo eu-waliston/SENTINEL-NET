@@ -22,6 +22,94 @@ export interface RiskFinding {
     evidenceIds: string[];
 }
 
+export interface MLFeatureSnapshot {
+    relationship_count: number;
+    distinct_related_nodes: number;
+    confirmed_threat_links: number;
+    mean_relationship_confidence: number;
+    dns_record_count: number;
+    nameserver_count: number;
+    certificate_reuse_count: number;
+    observation_age_days: number;
+}
+
+export type MLFailureReason =
+    | "MODEL_UNAVAILABLE"
+    | "SERVICE_UNAVAILABLE"
+    | "INVALID_REQUEST"
+    | "INVALID_RESPONSE"
+    | "FEATURE_EXTRACTION_FAILED";
+
+export interface MLAnalysis {
+    status: "AVAILABLE" | "UNAVAILABLE";
+    reason?: MLFailureReason;
+    modelVersion?: string;
+    prediction?: 0 | 1;
+    scores?: {
+        legitimate: number;
+        malicious: number;
+    };
+    threshold?: number;
+    modelStatus?: string;
+    features?: MLFeatureSnapshot;
+    error?: string;
+    evaluatedAt: Date;
+}
+
+export type ContextualClassificationLabel =
+    | "INSUFFICIENT_DATA"
+    | "LOW_RISK"
+    | "SUSPICIOUS"
+    | "HIGH_RISK"
+    | "CONFIRMED_THREAT";
+
+export type ContextualSignalSource =
+    | "RULE_ENGINE"
+    | "GRAPH"
+    | "ANOMALY"
+    | "ML"
+    | "EVIDENCE";
+
+export type ContextualSignalSeverity =
+    | "INFO"
+    | "LOW"
+    | "MEDIUM"
+    | "HIGH"
+    | "CRITICAL";
+
+export interface ContextualSignal {
+    code: string;
+    source: ContextualSignalSource;
+    severity: ContextualSignalSeverity;
+    title: string;
+    description: string;
+    count?: number;
+    value?: number | string;
+}
+
+export interface ContextualContextSnapshot {
+    ruleRiskScore: number;
+    ruleRiskLevel: RiskLevel;
+    evidenceCount: number;
+    rootTagCount: number;
+    relationshipCount: number;
+    highConfidenceRelationshipCount: number;
+    confirmedThreatLinks: number;
+    highRiskRelatedNodes: number;
+    openAnomalyCount: number;
+    mlAvailable: boolean;
+    mlMaliciousProbability?: number;
+}
+
+export interface ContextualClassification {
+    classification: ContextualClassificationLabel;
+    summary: string;
+    classifierVersion: string;
+    context: ContextualContextSnapshot;
+    signals: ContextualSignal[];
+    evaluatedAt: Date;
+}
+
 export interface RiskAssessmentResult {
     infrastructureId: Types.ObjectId;
     riskScore: number;
@@ -31,4 +119,6 @@ export interface RiskAssessmentResult {
     reasons: RiskFinding[];
     evaluatedAt: Date;
     rulesVersion: string;
+    mlAnalysis: MLAnalysis;
+    contextualClassification: ContextualClassification;
 }

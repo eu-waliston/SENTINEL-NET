@@ -1,6 +1,7 @@
-
 import mongoose, { Schema, Types } from "mongoose";
 import type {
+    ContextualClassification,
+    MLAnalysis,
     RiskDecision,
     RiskFinding,
     RiskLevel
@@ -15,6 +16,8 @@ export interface IRiskAssessment {
     reasons: RiskFinding[];
     rulesVersion: string;
     evaluatedAt: Date;
+    mlAnalysis?: MLAnalysis;
+    contextualClassification?: ContextualClassification;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -32,6 +35,116 @@ const riskFindingSchema = new Schema<RiskFinding>(
             max: 1
         },
         evidenceIds: { type: [String], default: [] }
+    },
+    { _id: false }
+);
+
+const mlFeatureSnapshotSchema = new Schema(
+    {
+        relationship_count: { type: Number, required: true, min: 0 },
+        distinct_related_nodes: { type: Number, required: true, min: 0 },
+        confirmed_threat_links: { type: Number, required: true, min: 0 },
+        mean_relationship_confidence: {
+            type: Number,
+            required: true,
+            min: 0,
+            max: 1
+        },
+        dns_record_count: { type: Number, required: true, min: 0 },
+        nameserver_count: { type: Number, required: true, min: 0 },
+        certificate_reuse_count: { type: Number, required: true, min: 0 },
+        observation_age_days: { type: Number, required: true, min: 0 }
+    },
+    { _id: false }
+);
+
+const mlAnalysisSchema = new Schema<MLAnalysis>(
+    {
+        status: {
+            type: String,
+            enum: ["AVAILABLE", "UNAVAILABLE"],
+            required: true
+        },
+        reason: {
+            type: String,
+            enum: [
+                "MODEL_UNAVAILABLE",
+                "SERVICE_UNAVAILABLE",
+                "INVALID_REQUEST",
+                "INVALID_RESPONSE",
+                "FEATURE_EXTRACTION_FAILED"
+            ]
+        },
+        modelVersion: { type: String },
+        prediction: { type: Number, enum: [0, 1] },
+        scores: {
+            legitimate: { type: Number, min: 0, max: 1 },
+            malicious: { type: Number, min: 0, max: 1 }
+        },
+        threshold: { type: Number, min: 0, max: 1 },
+        modelStatus: { type: String },
+        features: { type: mlFeatureSnapshotSchema },
+        error: { type: String, maxlength: 300 },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
+const contextualSignalSchema = new Schema(
+    {
+        code: { type: String, required: true },
+        source: {
+            type: String,
+            enum: ["RULE_ENGINE", "GRAPH", "ANOMALY", "ML", "EVIDENCE"],
+            required: true
+        },
+        severity: {
+            type: String,
+            enum: ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+            required: true
+        },
+        title: { type: String, required: true },
+        description: { type: String, required: true },
+        count: { type: Number, min: 0 },
+        value: { type: Schema.Types.Mixed }
+    },
+    { _id: false }
+);
+
+const contextualClassificationSchema = new Schema<ContextualClassification>(
+    {
+        classification: {
+            type: String,
+            enum: [
+                "INSUFFICIENT_DATA",
+                "LOW_RISK",
+                "SUSPICIOUS",
+                "HIGH_RISK",
+                "CONFIRMED_THREAT"
+            ],
+            required: true
+        },
+        summary: { type: String, required: true },
+        classifierVersion: { type: String, required: true },
+        context: {
+            ruleRiskScore: { type: Number, required: true, min: 0, max: 100 },
+            ruleRiskLevel: {
+                type: String,
+                enum: ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+                required: true
+            },
+            evidenceCount: { type: Number, required: true, min: 0 },
+            rootTagCount: { type: Number, required: true, min: 0 },
+            relationshipCount: { type: Number, required: true, min: 0 },
+            highConfidenceRelationshipCount: { type: Number, required: true, min: 0 },
+            confirmedThreatLinks: { type: Number, required: true, min: 0 },
+            highRiskRelatedNodes: { type: Number, required: true, min: 0 },
+            openAnomalyCount: { type: Number, required: true, min: 0 },
+            mlAvailable: { type: Boolean, required: true },
+            mlMaliciousProbability: { type: Number, min: 0, max: 1 }
+        },
+        signals: { type: [contextualSignalSchema], default: [] },
+        evaluatedAt: { type: Date, required: true }
     },
     { _id: false }
 );
@@ -73,7 +186,9 @@ const riskAssessmentSchema = new Schema<IRiskAssessment>(
         },
         reasons: { type: [riskFindingSchema], default: [] },
         rulesVersion: { type: String, required: true },
-        evaluatedAt: { type: Date, required: true }
+        evaluatedAt: { type: Date, required: true },
+        mlAnalysis: { type: mlAnalysisSchema },
+        contextualClassification: { type: contextualClassificationSchema }
     },
     { timestamps: true }
 );

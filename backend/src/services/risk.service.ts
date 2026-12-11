@@ -1,11 +1,13 @@
-
-import mongoose, { Types } from "mongoose";
+import mongoose from "mongoose";
 
 import { Infrastructure } from "../models/infrastructure.model.js";
 import { Relationship } from "../models/relationship.model.js";
+import { Anomaly } from "../models/anomaly.model.js";
 import { RiskAssessment } from "../models/risk-assessment.model.js";
 
 import { calculateRisk } from "../risk/risk.scoring.js";
+import { buildAvailableMLAnalysis, buildUnavailableMLAnalysis } from "../risk/ml-analysis.js";
+import { classifyInfrastructureContext } from "../risk/contextual-classifier.js";
 
 import { riskRules } from "../risk/risk.rules.js";
 import type {
@@ -16,9 +18,8 @@ import type {
 
 import type {
   RiskAssessmentResult,
-  RiskDecision,
   RiskFinding,
-  RiskLevel
+  MLFailureReason
 } from "../risk/risk.types.js";
 
 import {
@@ -26,32 +27,17 @@ import {
 } from "./ml-features.service.js";
 
 import {
+  MLServiceError,
   predictInfrastructure
 } from "./ml.service.js";
+import type { InfrastructureFeatures } from "./ml.service.js";
 
 const RULES_VERSION = "1.0.0";
 
-
-
-function classifyRisk(
-  score: number,
-  hasEvidence: boolean
-): RiskLevel {
-  if (!hasEvidence) return "UNKNOWN";
-  if (score >= 85) return "CRITICAL";
-  if (score >= 65) return "HIGH";
-  if (score >= 35) return "MEDIUM";
-  return "LOW";
-}
-
-function determineDecision(
-  score: number,
-  hasEvidence: boolean
-): RiskDecision {
-  if (!hasEvidence) return "INSUFFICIENT_DATA";
-  if (score >= 85) return "BLOCK_CANDIDATE";
-  if (score >= 50) return "REVIEW";
-  return "MONITOR";
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
 }
 
 export async function assessInfrastructureRisk(
@@ -77,15 +63,22 @@ export async function assessInfrastructureRisk(
   }).lean();
 
   const relatedIds = relationships.map((relationship) =>
-    relationship.source.toString() ===
-      infrastructure._id.toString()
+    relationship.source.toString() === infrastructure._id.toString()
       ? relationship.target
       : relationship.source
   );
 
-  const relatedNodes = await Infrastructure.find({
-    _id: { $in: relatedIds }
-  }).lean();
+  const [relatedNodes, openAnomalies] = await Promise.all([
+    Infrastructure.find({
+      _id: { $in: relatedIds }
+    }).lean(),
+    Anomaly.find({
+      infrastructureId: infrastructure._id,
+      status: "OPEN"
+    })
+      .select("category occurrences")
+      .lean()
+  ]);
 
   const nodesById = new Map(
     relatedNodes.map((node) => [node._id.toString(), node])
@@ -99,31 +92,28 @@ export async function assessInfrastructureRisk(
     tags: infrastructure.tags ?? []
   };
 
-  const links: RiskLink[] = relationships.flatMap(
-    (relationship) => {
-      const relatedId =
-        relationship.source.toString() ===
-          infrastructure._id.toString()
-          ? relationship.target.toString()
-          : relationship.source.toString();
+  const links: RiskLink[] = relationships.flatMap((relationship) => {
+    const relatedId =
+      relationship.source.toString() === infrastructure._id.toString()
+        ? relationship.target.toString()
+        : relationship.source.toString();
 
-      const node = nodesById.get(relatedId);
+    const node = nodesById.get(relatedId);
 
-      if (!node) return [];
+    if (!node) return [];
 
-      return [{
-        type: relationship.type,
-        confidence: relationship.confidence,
-        relatedNode: {
-          id: node._id.toString(),
-          type: node.type,
-          value: node.value,
-          riskScore: node.riskScore,
-          tags: node.tags ?? []
-        }
-      }];
-    }
-  );
+    return [{
+      type: relationship.type,
+      confidence: relationship.confidence,
+      relatedNode: {
+        id: node._id.toString(),
+        type: node.type,
+        value: node.value,
+        riskScore: node.riskScore,
+        tags: node.tags ?? []
+      }
+    }];
+  });
 
   const context: RiskContext = {
     infrastructure: rootNode,
@@ -141,42 +131,87 @@ export async function assessInfrastructureRisk(
   }
 
   const reasons = [...findingsByCode.values()];
-  const riskScore = Math.min(
-    100,
-    reasons.reduce((sum, reason) => sum + reason.points, 0)
-  );
-
   const hasEvidence =
     (infrastructure.evidence?.length ?? 0) > 0 ||
     reasons.length > 0;
 
   const assessment = calculateRisk(reasons, hasEvidence);
 
+  let features: InfrastructureFeatures | undefined;
+  let mlAnalysis: RiskAssessmentResult["mlAnalysis"];
+
+  try {
+    features = await extractInfrastructureFeatures(infrastructureId);
+    const prediction = await predictInfrastructure(features);
+
+    mlAnalysis = buildAvailableMLAnalysis(features, prediction);
+  } catch (error) {
+    const reason: MLFailureReason = error instanceof MLServiceError
+      ? error.code
+      : features
+        ? "SERVICE_UNAVAILABLE"
+        : "FEATURE_EXTRACTION_FAILED";
+
+    const safeMessage = error instanceof MLServiceError
+      ? error.message
+      : features
+        ? "ML service request failed"
+        : "Unable to extract infrastructure features for ML analysis";
+
+    mlAnalysis = buildUnavailableMLAnalysis(
+      reason,
+      safeMessage,
+      features
+    );
+
+    console.warn(
+      "[SentinelNet] ML analysis unavailable:",
+      reason
+    );
+  }
+
+  const contextualClassification = classifyInfrastructureContext({
+    riskScore: assessment.riskScore,
+    riskLevel: assessment.level,
+    findings: reasons,
+    rootTags: asStringArray(infrastructure.tags),
+    evidenceCount: infrastructure.evidence?.length ?? 0,
+    relationships: relationships.map((relationship) => {
+      const relatedId =
+        relationship.source.toString() === infrastructure._id.toString()
+          ? relationship.target.toString()
+          : relationship.source.toString();
+
+      const relatedNode = nodesById.get(relatedId);
+      const metadata = relationship.metadata ?? {};
+
+      return {
+        relatedNodeId: relatedNode?._id.toString(),
+        confidence: relationship.confidence,
+        confirmedThreat: metadata.confirmedThreat === true,
+        relatedRiskScore: relatedNode?.riskScore,
+        relatedTags: asStringArray(relatedNode?.tags)
+      };
+    }),
+    openAnomalies: openAnomalies.map((anomaly) => ({
+      category: anomaly.category,
+      occurrences: anomaly.occurrences
+    })),
+    mlAnalysis,
+    evaluatedAt: new Date()
+  });
+
   const result: RiskAssessmentResult = {
     infrastructureId: infrastructure._id,
     ...assessment,
     reasons,
     evaluatedAt: new Date(),
-    rulesVersion: RULES_VERSION
+    rulesVersion: RULES_VERSION,
+    mlAnalysis,
+    contextualClassification
   };
 
   await RiskAssessment.create(result);
-
-
-  const features = await extractInfrastructureFeatures(infrastructureId);
-
-  let mlPrediction = null;
-  let mlError: string | null = null;
-
-  try {
-    mlPrediction = await predictInfrastructure(features);
-  } catch (error) {
-    mlError = error instanceof Error
-      ? error.message
-      : "Unknown ML service error";
-
-    console.error("[SentinelNet] ML prediction unavailable:", mlError);
-  }
 
   return result;
 }
