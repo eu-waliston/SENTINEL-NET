@@ -331,7 +331,7 @@ export function buildIntelligentPrioritization(
     activeAlertCount: input.alerts.length,
     openAnomalyCount: input.anomalies.length,
     maxOccurrences: occurrences,
-    ...(severity ? { highestAlertSeverity: severity } : {}),
+    ...(severity ? { highestSignalSeverity: severity } : {}),
     ...(newestSignalAt ? { newestSignalAt } : {})
   };
 
