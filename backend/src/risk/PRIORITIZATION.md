@@ -27,7 +27,7 @@ The engine does not infer business criticality because the current infrastructur
 | Graph relationship impact | 5 |
 | **Total** | **100** |
 
-The recurrence component uses the highest occurrence count across matching active alerts and open anomalies, rather than adding both and counting the same event twice. Freshness uses the most recent active signal. If no alert has been synchronized yet, the anomaly category supplies a conservative severity fallback.
+The recurrence component uses the highest occurrence count across active alerts and open anomalies, rather than adding both and counting the same event twice. Freshness uses the most recent active signal. Alert severity is compared with a conservative category-based severity for every open anomaly, so an unsynchronized anomaly is not ignored.
 
 The confidence component uses the existing mean confidence of active rule findings. This value is not a calibrated probability.
 
@@ -64,7 +64,7 @@ Example:
 GET /api/risk/priorities?band=P0_IMMEDIATE&limit=20
 ```
 
-The queue returns only the latest assessment for each infrastructure, including the priority factors and infrastructure type/value. Historical assessments remain stored.
+The queue returns only the latest assessment for each infrastructure, including the priority factors and infrastructure type/value. Historical assessments remain stored. Existing assessments created before M9.5 do not have a priority snapshot; run a new risk analysis after deployment to add that infrastructure to the queue.
 
 ## Validation
 
