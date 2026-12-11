@@ -306,7 +306,9 @@ export function buildAnalystAssistantBrief(
       reasons: assessment.reasons,
       contextualSignals: assessment.contextualClassification?.signals ?? [],
       explainability: assessment.explainability,
-      prioritization: assessment.prioritization
+      prioritization: assessment.prioritization,
+      mlAnalysis: assessment.mlAnalysis,
+      graphAnalysis: assessment.graphAnalysis
     },
     intelligenceSnapshot: {
       evidenceCount: input.infrastructure.evidence.length,

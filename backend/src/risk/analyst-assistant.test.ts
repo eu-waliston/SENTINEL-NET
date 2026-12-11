@@ -40,6 +40,8 @@ test("identifies itself as a deterministic assistant and discloses no LLM was us
   const result = buildAnalystAssistantBrief(baseInput());
   assert.equal(result.assistant.mode, "RULE_BASED");
   assert.equal(result.assistant.generativeModelUsed, false);
+  assert.equal(result.assessment.mlAnalysis, undefined);
+  assert.equal(result.assessment.graphAnalysis, undefined);
   assert.match(result.limitations[0], /does not use a generative language model/i);
   assert.match(result.summary, /DOMAIN example.test/);
 });
