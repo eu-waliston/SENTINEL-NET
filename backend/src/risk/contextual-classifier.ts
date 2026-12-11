@@ -137,8 +137,12 @@ export function classifyInfrastructureContext(
 
   const validatedMaliciousSignal =
     modelIsValidated &&
+    input.mlAnalysis?.prediction === 1 &&
     typeof mlMaliciousProbability === "number" &&
-    mlMaliciousProbability >= VALIDATED_ML_THRESHOLD;
+    mlMaliciousProbability >= Math.max(
+      VALIDATED_ML_THRESHOLD,
+      input.mlAnalysis.threshold ?? VALIDATED_ML_THRESHOLD
+    );
 
   const context: ContextualClassification["context"] = {
     ruleRiskScore: input.riskScore,
