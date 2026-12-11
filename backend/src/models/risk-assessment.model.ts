@@ -335,7 +335,7 @@ const prioritySignalSnapshotSchema = new Schema<PrioritySignalSnapshot>(
         activeAlertCount: { type: Number, required: true, min: 0 },
         openAnomalyCount: { type: Number, required: true, min: 0 },
         maxOccurrences: { type: Number, required: true, min: 0 },
-        highestAlertSeverity: {
+        highestSignalSeverity: {
             type: String,
             enum: ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
         },
