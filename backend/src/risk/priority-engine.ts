@@ -57,7 +57,7 @@ function roundPoints(value: number): number {
 }
 
 function validDate(value: Date): Date | null {
-  const date = new Date(value);
+  const date = new Date(value.getTime());
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
