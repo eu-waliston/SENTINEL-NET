@@ -1,5 +1,6 @@
 import mongoose, { Schema, Types } from "mongoose";
 import type {
+    ContextualClassification,
     MLAnalysis,
     RiskDecision,
     RiskFinding,
@@ -16,6 +17,7 @@ export interface IRiskAssessment {
     rulesVersion: string;
     evaluatedAt: Date;
     mlAnalysis?: MLAnalysis;
+    contextualClassification?: ContextualClassification;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -88,6 +90,59 @@ const mlAnalysisSchema = new Schema<MLAnalysis>(
     { _id: false }
 );
 
+const contextualSignalSchema = new Schema(
+    {
+        code: { type: String, required: true },
+        source: {
+            type: String,
+            enum: ["RULE_ENGINE", "GRAPH", "ANOMALY", "ML", "EVIDENCE"],
+            required: true
+        },
+        severity: {
+            type: String,
+            enum: ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+            required: true
+        },
+        title: { type: String, required: true },
+        description: { type: String, required: true },
+        count: { type: Number, min: 0 },
+        value: { type: Schema.Types.Mixed }
+    },
+    { _id: false }
+);
+
+const contextualClassificationSchema = new Schema<ContextualClassification>(
+    {
+        classification: {
+            type: String,
+            enum: [
+                "INSUFFICIENT_DATA",
+                "LOW_RISK",
+                "SUSPICIOUS",
+                "HIGH_RISK",
+                "CONFIRMED_THREAT"
+            ],
+            required: true
+        },
+        summary: { type: String, required: true },
+        classifierVersion: { type: String, required: true },
+        context: {
+            evidenceCount: { type: Number, required: true, min: 0 },
+            rootTagCount: { type: Number, required: true, min: 0 },
+            relationshipCount: { type: Number, required: true, min: 0 },
+            highConfidenceRelationshipCount: { type: Number, required: true, min: 0 },
+            confirmedThreatLinks: { type: Number, required: true, min: 0 },
+            highRiskRelatedNodes: { type: Number, required: true, min: 0 },
+            openAnomalyCount: { type: Number, required: true, min: 0 },
+            mlAvailable: { type: Boolean, required: true },
+            mlMaliciousProbability: { type: Number, min: 0, max: 1 }
+        },
+        signals: { type: [contextualSignalSchema], default: [] },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
 const riskAssessmentSchema = new Schema<IRiskAssessment>(
     {
         infrastructureId: {
@@ -126,7 +181,8 @@ const riskAssessmentSchema = new Schema<IRiskAssessment>(
         reasons: { type: [riskFindingSchema], default: [] },
         rulesVersion: { type: String, required: true },
         evaluatedAt: { type: Date, required: true },
-        mlAnalysis: { type: mlAnalysisSchema }
+        mlAnalysis: { type: mlAnalysisSchema },
+        contextualClassification: { type: contextualClassificationSchema }
     },
     { timestamps: true }
 );
