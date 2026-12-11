@@ -28,7 +28,7 @@ Create `ml-service/data/graph_training.csv` from real, independently labeled inf
 
 Do not use the current SentinelNet risk score or model output as the graph label. That would train the model to reproduce its own assumptions.
 
-The trainer uses `GroupShuffleSplit` and requires at least five independent groups. A group must not appear in both train and test sets. The test partition must contain both labels.
+The trainer uses `GroupShuffleSplit` and requires at least ten independent groups and searches for a group-disjoint split that contains both labels in train and test. A group must not appear in both train and test sets. The test partition must contain both labels.
 
 ## Train
 
