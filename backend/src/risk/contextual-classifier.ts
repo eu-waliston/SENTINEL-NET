@@ -3,6 +3,7 @@ import type {
   ContextualClassificationLabel,
   ContextualSignal,
   MLAnalysis,
+  GraphMLAnalysis,
   RiskFinding,
   RiskLevel
 } from "./risk.types.js";
@@ -33,6 +34,7 @@ export interface ContextualClassificationInput {
   relationships: ContextualRelationshipInput[];
   openAnomalies: ContextualAnomalyInput[];
   mlAnalysis?: MLAnalysis;
+  graphAnalysis?: GraphMLAnalysis;
   evaluatedAt?: Date;
 }
 
@@ -243,6 +245,22 @@ export function classifyInfrastructureContext(
         ? "A validated or production model returned a high malicious-class probability. This remains supporting evidence."
         : `The model returned a malicious-class probability of ${(mlMaliciousProbability * 100).toFixed(1)}%. Experimental or unvalidated model output does not determine the contextual class.`,
       value: Number(mlMaliciousProbability.toFixed(4))
+    });
+  }
+
+  if (
+    input.graphAnalysis?.status === "AVAILABLE" &&
+    typeof input.graphAnalysis.scores?.malicious === "number"
+  ) {
+    const probability = input.graphAnalysis.scores.malicious;
+
+    signals.push({
+      code: "GRAPH_ML_MALICIOUS_PROBABILITY",
+      source: "GRAPH",
+      severity: "INFO",
+      title: "Graph ML malicious-class probability",
+      description: `The experimental graph model returned a malicious-class probability of ${(probability * 100).toFixed(1)}%. This is recorded as supporting information and does not independently change the contextual class.`,
+      value: Number(probability.toFixed(4))
     });
   }
 
