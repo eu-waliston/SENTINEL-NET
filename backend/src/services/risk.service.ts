@@ -1,11 +1,11 @@
-
-import mongoose, { Types } from "mongoose";
+import mongoose from "mongoose";
 
 import { Infrastructure } from "../models/infrastructure.model.js";
 import { Relationship } from "../models/relationship.model.js";
 import { RiskAssessment } from "../models/risk-assessment.model.js";
 
 import { calculateRisk } from "../risk/risk.scoring.js";
+import { buildAvailableMLAnalysis, buildUnavailableMLAnalysis } from "../risk/ml-analysis.js";
 
 import { riskRules } from "../risk/risk.rules.js";
 import type {
@@ -16,9 +16,8 @@ import type {
 
 import type {
   RiskAssessmentResult,
-  RiskDecision,
   RiskFinding,
-  RiskLevel
+  MLFailureReason
 } from "../risk/risk.types.js";
 
 import {
@@ -26,33 +25,11 @@ import {
 } from "./ml-features.service.js";
 
 import {
+  MLServiceError,
   predictInfrastructure
 } from "./ml.service.js";
 
 const RULES_VERSION = "1.0.0";
-
-
-
-function classifyRisk(
-  score: number,
-  hasEvidence: boolean
-): RiskLevel {
-  if (!hasEvidence) return "UNKNOWN";
-  if (score >= 85) return "CRITICAL";
-  if (score >= 65) return "HIGH";
-  if (score >= 35) return "MEDIUM";
-  return "LOW";
-}
-
-function determineDecision(
-  score: number,
-  hasEvidence: boolean
-): RiskDecision {
-  if (!hasEvidence) return "INSUFFICIENT_DATA";
-  if (score >= 85) return "BLOCK_CANDIDATE";
-  if (score >= 50) return "REVIEW";
-  return "MONITOR";
-}
 
 export async function assessInfrastructureRisk(
   infrastructureId: string
@@ -77,8 +54,7 @@ export async function assessInfrastructureRisk(
   }).lean();
 
   const relatedIds = relationships.map((relationship) =>
-    relationship.source.toString() ===
-      infrastructure._id.toString()
+    relationship.source.toString() === infrastructure._id.toString()
       ? relationship.target
       : relationship.source
   );
@@ -99,31 +75,28 @@ export async function assessInfrastructureRisk(
     tags: infrastructure.tags ?? []
   };
 
-  const links: RiskLink[] = relationships.flatMap(
-    (relationship) => {
-      const relatedId =
-        relationship.source.toString() ===
-          infrastructure._id.toString()
-          ? relationship.target.toString()
-          : relationship.source.toString();
+  const links: RiskLink[] = relationships.flatMap((relationship) => {
+    const relatedId =
+      relationship.source.toString() === infrastructure._id.toString()
+        ? relationship.target.toString()
+        : relationship.source.toString();
 
-      const node = nodesById.get(relatedId);
+    const node = nodesById.get(relatedId);
 
-      if (!node) return [];
+    if (!node) return [];
 
-      return [{
-        type: relationship.type,
-        confidence: relationship.confidence,
-        relatedNode: {
-          id: node._id.toString(),
-          type: node.type,
-          value: node.value,
-          riskScore: node.riskScore,
-          tags: node.tags ?? []
-        }
-      }];
-    }
-  );
+    return [{
+      type: relationship.type,
+      confidence: relationship.confidence,
+      relatedNode: {
+        id: node._id.toString(),
+        type: node.type,
+        value: node.value,
+        riskScore: node.riskScore,
+        tags: node.tags ?? []
+      }
+    }];
+  });
 
   const context: RiskContext = {
     infrastructure: rootNode,
@@ -141,42 +114,49 @@ export async function assessInfrastructureRisk(
   }
 
   const reasons = [...findingsByCode.values()];
-  const riskScore = Math.min(
-    100,
-    reasons.reduce((sum, reason) => sum + reason.points, 0)
-  );
-
   const hasEvidence =
     (infrastructure.evidence?.length ?? 0) > 0 ||
     reasons.length > 0;
 
   const assessment = calculateRisk(reasons, hasEvidence);
 
+  let mlAnalysis: RiskAssessmentResult["mlAnalysis"];
+
+  try {
+    const features = await extractInfrastructureFeatures(infrastructureId);
+    const prediction = await predictInfrastructure(features);
+
+    mlAnalysis = buildAvailableMLAnalysis(features, prediction);
+  } catch (error) {
+    const reason: MLFailureReason = error instanceof MLServiceError
+      ? error.code
+      : "FEATURE_EXTRACTION_FAILED";
+
+    const safeMessage = error instanceof MLServiceError
+      ? error.message
+      : "Unable to extract infrastructure features for ML analysis";
+
+    mlAnalysis = buildUnavailableMLAnalysis(
+      reason,
+      safeMessage
+    );
+
+    console.warn(
+      "[SentinelNet] ML analysis unavailable:",
+      reason
+    );
+  }
+
   const result: RiskAssessmentResult = {
     infrastructureId: infrastructure._id,
     ...assessment,
     reasons,
     evaluatedAt: new Date(),
-    rulesVersion: RULES_VERSION
+    rulesVersion: RULES_VERSION,
+    mlAnalysis
   };
 
   await RiskAssessment.create(result);
-
-
-  const features = await extractInfrastructureFeatures(infrastructureId);
-
-  let mlPrediction = null;
-  let mlError: string | null = null;
-
-  try {
-    mlPrediction = await predictInfrastructure(features);
-  } catch (error) {
-    mlError = error instanceof Error
-      ? error.message
-      : "Unknown ML service error";
-
-    console.error("[SentinelNet] ML prediction unavailable:", mlError);
-  }
 
   return result;
 }
