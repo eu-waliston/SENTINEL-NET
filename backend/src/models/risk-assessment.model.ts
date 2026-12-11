@@ -1,6 +1,9 @@
 import mongoose, { Schema, Types } from "mongoose";
 import type {
     ContextualClassification,
+    ExplainabilityFactor,
+    ExplainabilityModelOutput,
+    ExplainabilityReport,
     GraphFeatureSnapshot,
     GraphMLAnalysis,
     MLAnalysis,
@@ -21,6 +24,7 @@ export interface IRiskAssessment {
     mlAnalysis?: MLAnalysis;
     graphAnalysis?: GraphMLAnalysis;
     contextualClassification?: ContextualClassification;
+    explainability?: ExplainabilityReport;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -205,6 +209,99 @@ const contextualClassificationSchema = new Schema<ContextualClassification>(
     { _id: false }
 );
 
+const explainabilityFactorSchema = new Schema<ExplainabilityFactor>(
+    {
+        code: { type: String, required: true },
+        category: {
+            type: String,
+            enum: ["RULE_FINDING", "CONTEXT_SIGNAL", "DATA_COVERAGE"],
+            required: true
+        },
+        source: {
+            type: String,
+            enum: ["RULE_ENGINE", "GRAPH", "ANOMALY", "ML", "EVIDENCE"],
+            required: true
+        },
+        impact: {
+            type: String,
+            enum: ["INCREASES_RISK", "SUPPORTS_REVIEW", "NEUTRAL", "LIMITATION"],
+            required: true
+        },
+        title: { type: String, required: true },
+        explanation: { type: String, required: true },
+        scoreContribution: { type: Number, min: 0 },
+        confidence: { type: Number, min: 0, max: 1 },
+        evidenceCount: { type: Number, min: 0 }
+    },
+    { _id: false }
+);
+
+const explainabilityModelOutputSchema = new Schema<ExplainabilityModelOutput>(
+    {
+        model: {
+            type: String,
+            enum: ["INFRASTRUCTURE_ML", "GRAPH_ML"],
+            required: true
+        },
+        status: {
+            type: String,
+            enum: ["AVAILABLE", "UNAVAILABLE"],
+            required: true
+        },
+        reason: { type: String },
+        modelVersion: { type: String },
+        modelStatus: { type: String },
+        prediction: { type: Number, enum: [0, 1] },
+        maliciousProbability: { type: Number, min: 0, max: 1 },
+        threshold: { type: Number, min: 0, max: 1 },
+        influencedClassification: { type: Boolean, required: true },
+        interpretation: { type: String, required: true }
+    },
+    { _id: false }
+);
+
+const explainabilitySchema = new Schema<ExplainabilityReport>(
+    {
+        schemaVersion: { type: String, required: true },
+        summary: { type: String, required: true },
+        methodology: { type: String, required: true },
+        assessment: {
+            confidence: { type: Number, required: true, min: 0, max: 1 },
+            level: {
+                type: String,
+                enum: ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+                required: true
+            },
+            decision: {
+                type: String,
+                enum: ["INSUFFICIENT_DATA", "MONITOR", "REVIEW", "BLOCK_CANDIDATE"],
+                required: true
+            },
+            contextualClassification: {
+                type: String,
+                enum: [
+                    "INSUFFICIENT_DATA",
+                    "LOW_RISK",
+                    "SUSPICIOUS",
+                    "HIGH_RISK",
+                    "CONFIRMED_THREAT"
+                ],
+                required: true
+            }
+        },
+        riskScoreBreakdown: {
+            rawRulePoints: { type: Number, required: true, min: 0 },
+            appliedRiskScore: { type: Number, required: true, min: 0, max: 100 },
+            cappedAt100: { type: Boolean, required: true }
+        },
+        factors: { type: [explainabilityFactorSchema], default: [] },
+        models: { type: [explainabilityModelOutputSchema], default: [] },
+        limitations: { type: [String], default: [] },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
 const riskAssessmentSchema = new Schema<IRiskAssessment>(
     {
         infrastructureId: {
@@ -245,7 +342,8 @@ const riskAssessmentSchema = new Schema<IRiskAssessment>(
         evaluatedAt: { type: Date, required: true },
         mlAnalysis: { type: mlAnalysisSchema },
         graphAnalysis: { type: graphMLAnalysisSchema },
-        contextualClassification: { type: contextualClassificationSchema }
+        contextualClassification: { type: contextualClassificationSchema },
+        explainability: { type: explainabilitySchema }
     },
     { timestamps: true }
 );
