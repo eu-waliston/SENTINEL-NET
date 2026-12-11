@@ -132,6 +132,24 @@ test("uses a validated ML signal as supporting contextual evidence", () => {
   assert.equal(result.classification, "SUSPICIOUS");
 });
 
+test("does not use a validated ML probability below its configured decision threshold", () => {
+  const result = classifyInfrastructureContext(
+    baseInput({
+      mlAnalysis: {
+        status: "AVAILABLE",
+        prediction: 0,
+        scores: { legitimate: 0.15, malicious: 0.85 },
+        modelVersion: "2.0.0",
+        threshold: 0.9,
+        modelStatus: "validated",
+        evaluatedAt: new Date()
+      }
+    })
+  );
+
+  assert.equal(result.classification, "LOW_RISK");
+});
+
 test("combines open anomalies and multiple unique high-risk graph neighbors", () => {
   const result = classifyInfrastructureContext(
     baseInput({
