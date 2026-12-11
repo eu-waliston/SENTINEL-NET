@@ -63,6 +63,7 @@ test("returns HIGH_RISK for a strong rule-based risk score", () => {
   );
 
   assert.equal(result.classification, "HIGH_RISK");
+  assert.equal(result.context.ruleRiskScore, 65);
 });
 
 test("returns CONFIRMED_THREAT for an explicit root threat tag", () => {
@@ -78,6 +79,7 @@ test("returns CONFIRMED_THREAT for an explicit confirmed graph relationship", ()
   const result = classifyInfrastructureContext(
     baseInput({
       relationships: [{
+        relatedNodeId: "node-1",
         confidence: 0.94,
         confirmedThreat: true,
         relatedRiskScore: 20
@@ -130,12 +132,13 @@ test("uses a validated ML signal as supporting contextual evidence", () => {
   assert.equal(result.classification, "SUSPICIOUS");
 });
 
-test("combines open anomalies and multiple high-risk graph neighbors", () => {
+test("combines open anomalies and multiple unique high-risk graph neighbors", () => {
   const result = classifyInfrastructureContext(
     baseInput({
       relationships: [
-        { confidence: 0.9, confirmedThreat: false, relatedRiskScore: 80 },
-        { confidence: 0.95, confirmedThreat: false, relatedRiskScore: 75 }
+        { relatedNodeId: "node-a", confidence: 0.9, confirmedThreat: false, relatedRiskScore: 80 },
+        { relatedNodeId: "node-a", confidence: 0.95, confirmedThreat: false, relatedRiskScore: 80 },
+        { relatedNodeId: "node-b", confidence: 0.95, confirmedThreat: false, relatedRiskScore: 75 }
       ],
       openAnomalies: [{ category: "DNS_CHANGE", occurrences: 1 }]
     })
@@ -150,8 +153,8 @@ test("high-confidence relationships alone do not prove suspicious behavior", () 
   const result = classifyInfrastructureContext(
     baseInput({
       relationships: [
-        { confidence: 0.95, confirmedThreat: false, relatedRiskScore: 5 },
-        { confidence: 0.98, confirmedThreat: false, relatedRiskScore: 10 }
+        { relatedNodeId: "node-a", confidence: 0.95, confirmedThreat: false, relatedRiskScore: 5 },
+        { relatedNodeId: "node-b", confidence: 0.98, confirmedThreat: false, relatedRiskScore: 10 }
       ]
     })
   );
