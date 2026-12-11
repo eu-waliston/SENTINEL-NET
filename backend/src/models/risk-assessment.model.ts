@@ -1,5 +1,11 @@
 import mongoose, { Schema, Types } from "mongoose";
 import type {
+    ContextualClassification,
+    ExplainabilityFactor,
+    ExplainabilityModelOutput,
+    ExplainabilityReport,
+    GraphFeatureSnapshot,
+    GraphMLAnalysis,
     MLAnalysis,
     RiskDecision,
     RiskFinding,
@@ -16,6 +22,9 @@ export interface IRiskAssessment {
     rulesVersion: string;
     evaluatedAt: Date;
     mlAnalysis?: MLAnalysis;
+    graphAnalysis?: GraphMLAnalysis;
+    contextualClassification?: ContextualClassification;
+    explainability?: ExplainabilityReport;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -56,6 +65,27 @@ const mlFeatureSnapshotSchema = new Schema(
     { _id: false }
 );
 
+const graphFeatureSnapshotSchema = new Schema<GraphFeatureSnapshot>(
+    {
+        node_count: { type: Number, required: true, min: 1 },
+        edge_count: { type: Number, required: true, min: 0 },
+        root_degree: { type: Number, required: true, min: 0 },
+        mean_neighbor_degree: { type: Number, required: true, min: 0 },
+        max_neighbor_degree: { type: Number, required: true, min: 0 },
+        relationship_type_diversity: { type: Number, required: true, min: 0 },
+        mean_edge_confidence: { type: Number, required: true, min: 0, max: 1 },
+        graph_density: { type: Number, required: true, min: 0, max: 1 },
+        local_clustering_coefficient: {
+            type: Number,
+            required: true,
+            min: 0,
+            max: 1
+        },
+        two_hop_reach: { type: Number, required: true, min: 0 }
+    },
+    { _id: false }
+);
+
 const mlAnalysisSchema = new Schema<MLAnalysis>(
     {
         status: {
@@ -83,6 +113,190 @@ const mlAnalysisSchema = new Schema<MLAnalysis>(
         modelStatus: { type: String },
         features: { type: mlFeatureSnapshotSchema },
         error: { type: String, maxlength: 300 },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
+const graphMLAnalysisSchema = new Schema<GraphMLAnalysis>(
+    {
+        status: {
+            type: String,
+            enum: ["AVAILABLE", "UNAVAILABLE"],
+            required: true
+        },
+        reason: {
+            type: String,
+            enum: [
+                "GRAPH_MODEL_UNAVAILABLE",
+                "GRAPH_SERVICE_UNAVAILABLE",
+                "INVALID_REQUEST",
+                "INVALID_RESPONSE",
+                "GRAPH_FEATURE_EXTRACTION_FAILED"
+            ]
+        },
+        modelVersion: { type: String },
+        prediction: { type: Number, enum: [0, 1] },
+        scores: {
+            legitimate: { type: Number, min: 0, max: 1 },
+            malicious: { type: Number, min: 0, max: 1 }
+        },
+        threshold: { type: Number, min: 0, max: 1 },
+        modelStatus: { type: String },
+        features: { type: graphFeatureSnapshotSchema },
+        error: { type: String, maxlength: 300 },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
+const contextualSignalSchema = new Schema(
+    {
+        code: { type: String, required: true },
+        source: {
+            type: String,
+            enum: ["RULE_ENGINE", "GRAPH", "ANOMALY", "ML", "EVIDENCE"],
+            required: true
+        },
+        severity: {
+            type: String,
+            enum: ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+            required: true
+        },
+        title: { type: String, required: true },
+        description: { type: String, required: true },
+        count: { type: Number, min: 0 },
+        value: { type: Schema.Types.Mixed }
+    },
+    { _id: false }
+);
+
+const contextualClassificationSchema = new Schema<ContextualClassification>(
+    {
+        classification: {
+            type: String,
+            enum: [
+                "INSUFFICIENT_DATA",
+                "LOW_RISK",
+                "SUSPICIOUS",
+                "HIGH_RISK",
+                "CONFIRMED_THREAT"
+            ],
+            required: true
+        },
+        summary: { type: String, required: true },
+        classifierVersion: { type: String, required: true },
+        context: {
+            ruleRiskScore: { type: Number, required: true, min: 0, max: 100 },
+            ruleRiskLevel: {
+                type: String,
+                enum: ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+                required: true
+            },
+            evidenceCount: { type: Number, required: true, min: 0 },
+            rootTagCount: { type: Number, required: true, min: 0 },
+            relationshipCount: { type: Number, required: true, min: 0 },
+            highConfidenceRelationshipCount: { type: Number, required: true, min: 0 },
+            confirmedThreatLinks: { type: Number, required: true, min: 0 },
+            highRiskRelatedNodes: { type: Number, required: true, min: 0 },
+            openAnomalyCount: { type: Number, required: true, min: 0 },
+            mlAvailable: { type: Boolean, required: true },
+            mlMaliciousProbability: { type: Number, min: 0, max: 1 }
+        },
+        signals: { type: [contextualSignalSchema], default: [] },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
+const explainabilityFactorSchema = new Schema<ExplainabilityFactor>(
+    {
+        code: { type: String, required: true },
+        category: {
+            type: String,
+            enum: ["RULE_FINDING", "CONTEXT_SIGNAL", "DATA_COVERAGE"],
+            required: true
+        },
+        source: {
+            type: String,
+            enum: ["RULE_ENGINE", "GRAPH", "ANOMALY", "ML", "EVIDENCE"],
+            required: true
+        },
+        impact: {
+            type: String,
+            enum: ["INCREASES_RISK", "SUPPORTS_REVIEW", "NEUTRAL", "LIMITATION"],
+            required: true
+        },
+        title: { type: String, required: true },
+        explanation: { type: String, required: true },
+        scoreContribution: { type: Number, min: 0 },
+        confidence: { type: Number, min: 0, max: 1 },
+        evidenceCount: { type: Number, min: 0 }
+    },
+    { _id: false }
+);
+
+const explainabilityModelOutputSchema = new Schema<ExplainabilityModelOutput>(
+    {
+        model: {
+            type: String,
+            enum: ["INFRASTRUCTURE_ML", "GRAPH_ML"],
+            required: true
+        },
+        status: {
+            type: String,
+            enum: ["AVAILABLE", "UNAVAILABLE"],
+            required: true
+        },
+        reason: { type: String },
+        modelVersion: { type: String },
+        modelStatus: { type: String },
+        prediction: { type: Number, enum: [0, 1] },
+        maliciousProbability: { type: Number, min: 0, max: 1 },
+        threshold: { type: Number, min: 0, max: 1 },
+        influencedClassification: { type: Boolean, required: true },
+        interpretation: { type: String, required: true }
+    },
+    { _id: false }
+);
+
+const explainabilitySchema = new Schema<ExplainabilityReport>(
+    {
+        schemaVersion: { type: String, required: true },
+        summary: { type: String, required: true },
+        methodology: { type: String, required: true },
+        assessment: {
+            confidence: { type: Number, required: true, min: 0, max: 1 },
+            level: {
+                type: String,
+                enum: ["UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"],
+                required: true
+            },
+            decision: {
+                type: String,
+                enum: ["INSUFFICIENT_DATA", "MONITOR", "REVIEW", "BLOCK_CANDIDATE"],
+                required: true
+            },
+            contextualClassification: {
+                type: String,
+                enum: [
+                    "INSUFFICIENT_DATA",
+                    "LOW_RISK",
+                    "SUSPICIOUS",
+                    "HIGH_RISK",
+                    "CONFIRMED_THREAT"
+                ],
+                required: true
+            }
+        },
+        riskScoreBreakdown: {
+            rawRulePoints: { type: Number, required: true, min: 0 },
+            appliedRiskScore: { type: Number, required: true, min: 0, max: 100 },
+            cappedAt100: { type: Boolean, required: true }
+        },
+        factors: { type: [explainabilityFactorSchema], default: [] },
+        models: { type: [explainabilityModelOutputSchema], default: [] },
+        limitations: { type: [String], default: [] },
         evaluatedAt: { type: Date, required: true }
     },
     { _id: false }
@@ -126,7 +340,10 @@ const riskAssessmentSchema = new Schema<IRiskAssessment>(
         reasons: { type: [riskFindingSchema], default: [] },
         rulesVersion: { type: String, required: true },
         evaluatedAt: { type: Date, required: true },
-        mlAnalysis: { type: mlAnalysisSchema }
+        mlAnalysis: { type: mlAnalysisSchema },
+        graphAnalysis: { type: graphMLAnalysisSchema },
+        contextualClassification: { type: contextualClassificationSchema },
+        explainability: { type: explainabilitySchema }
     },
     { timestamps: true }
 );
