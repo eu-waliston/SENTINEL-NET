@@ -1,16 +1,24 @@
+import type { MLFeatureSnapshot } from "../risk/risk.types.js";
 
 const ML_SERVICE_URL =
   process.env.ML_SERVICE_URL ?? "http://127.0.0.1:8000";
 
-export interface InfrastructureFeatures {
-  relationship_count: number;
-  distinct_related_nodes: number;
-  confirmed_threat_links: number;
-  mean_relationship_confidence: number;
-  dns_record_count: number;
-  nameserver_count: number;
-  certificate_reuse_count: number;
-  observation_age_days: number;
+export type InfrastructureFeatures = MLFeatureSnapshot;
+
+export type MLServiceErrorCode =
+  | "MODEL_UNAVAILABLE"
+  | "SERVICE_UNAVAILABLE"
+  | "INVALID_REQUEST"
+  | "INVALID_RESPONSE";
+
+export class MLServiceError extends Error {
+  constructor(
+    public readonly code: MLServiceErrorCode,
+    message: string
+  ) {
+    super(message);
+    this.name = "MLServiceError";
+  }
 }
 
 export interface MLPrediction {
@@ -27,25 +35,58 @@ export interface MLPrediction {
 export async function predictInfrastructure(
   features: InfrastructureFeatures
 ): Promise<MLPrediction> {
-  const response = await fetch(
-    `${ML_SERVICE_URL}/predict`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(features),
-      signal: AbortSignal.timeout(5000)
-    }
-  );
+  let response: Response;
+
+  try {
+    response = await fetch(
+      `${ML_SERVICE_URL}/predict`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(features),
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+  } catch {
+    throw new MLServiceError(
+      "SERVICE_UNAVAILABLE",
+      "ML service request failed"
+    );
+  }
 
   if (!response.ok) {
-    throw new Error(
+    if (response.status === 503) {
+      throw new MLServiceError(
+        "MODEL_UNAVAILABLE",
+        "ML model is unavailable or has not been trained"
+      );
+    }
+
+    if (response.status === 422) {
+      throw new MLServiceError(
+        "INVALID_REQUEST",
+        "ML service rejected the feature payload"
+      );
+    }
+
+    throw new MLServiceError(
+      "SERVICE_UNAVAILABLE",
       `ML service returned HTTP ${response.status}`
     );
   }
 
-  const result: unknown = await response.json();
+  let result: unknown;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new MLServiceError(
+      "INVALID_RESPONSE",
+      "ML service returned invalid JSON"
+    );
+  }
 
   if (
     typeof result !== "object" ||
@@ -56,7 +97,10 @@ export async function predictInfrastructure(
     !("status" in result) ||
     !("threshold" in result)
   ) {
-    throw new Error("Invalid response from ML service");
+    throw new MLServiceError(
+      "INVALID_RESPONSE",
+      "ML service response does not match the expected contract"
+    );
   }
 
   const prediction = result.prediction;
@@ -78,9 +122,15 @@ export async function predictInfrastructure(
     scores.malicious > 1 ||
     typeof result.modelVersion !== "string" ||
     typeof result.status !== "string" ||
-    typeof result.threshold !== "number"
+    typeof result.threshold !== "number" ||
+    !Number.isFinite(result.threshold) ||
+    result.threshold < 0 ||
+    result.threshold > 1
   ) {
-    throw new Error("Invalid prediction payload");
+    throw new MLServiceError(
+      "INVALID_RESPONSE",
+      "ML service returned an invalid prediction payload"
+    );
   }
 
   return result as MLPrediction;
