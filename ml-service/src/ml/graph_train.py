@@ -11,7 +11,7 @@ from sklearn.metrics import (
     confusion_matrix,
     roc_auc_score,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import GroupShuffleSplit
 from sklearn.pipeline import Pipeline
 
 from src.ml.graph_features import GRAPH_FEATURE_NAMES
@@ -23,6 +23,7 @@ MODEL_DIR = ROOT / "models"
 MODEL_PATH = MODEL_DIR / "sentinelnet-graph-v1.joblib"
 METRICS_PATH = MODEL_DIR / "sentinelnet-graph-v1-metrics.json"
 MODEL_VERSION = "graph-1.0.0"
+GROUP_COLUMN = "group_id"
 
 
 def main() -> None:
@@ -32,7 +33,7 @@ def main() -> None:
         )
 
     df = pd.read_csv(DATA_PATH)
-    required = set(GRAPH_FEATURE_NAMES + ["label"])
+    required = set(GRAPH_FEATURE_NAMES + ["label", GROUP_COLUMN])
     missing = required - set(df.columns)
 
     if missing:
@@ -40,19 +41,23 @@ def main() -> None:
             f"Missing required graph columns: {sorted(missing)}"
         )
 
-    df = df[GRAPH_FEATURE_NAMES + ["label"]].copy()
+    df = df[GRAPH_FEATURE_NAMES + ["label", GROUP_COLUMN]].copy()
 
     for column in GRAPH_FEATURE_NAMES + ["label"]:
         df[column] = pd.to_numeric(
             df[column], errors="coerce"
         )
 
-    df = df.dropna(subset=["label"])
+    df = df.dropna(subset=["label", GROUP_COLUMN] + GRAPH_FEATURE_NAMES)
 
     if not df["label"].isin([0, 1]).all():
         raise ValueError("Labels must be 0 or 1.")
 
-    df = df.dropna(subset=GRAPH_FEATURE_NAMES)
+    df["label"] = df["label"].astype(int)
+    df[GROUP_COLUMN] = df[GROUP_COLUMN].astype(str).str.strip()
+
+    if (df[GROUP_COLUMN] == "").any():
+        raise ValueError("group_id cannot be empty.")
 
     if df["label"].nunique() != 2:
         raise ValueError(
@@ -61,19 +66,44 @@ def main() -> None:
 
     if df["label"].value_counts().min() < 2:
         raise ValueError(
-            "At least two graph samples per class are required."
+            "At least two samples per class are required."
+        )
+
+    if df[GROUP_COLUMN].nunique() < 5:
+        raise ValueError(
+            "At least five independent group_id values are required "
+            "for a grouped train/test split."
         )
 
     X = df[GRAPH_FEATURE_NAMES]
-    y = df["label"].astype(int)
+    y = df["label"]
+    groups = df[GROUP_COLUMN]
 
-    X_train, X_test, y_train, y_test = train_test_split(
-        X,
-        y,
+    splitter = GroupShuffleSplit(
+        n_splits=1,
         test_size=0.2,
         random_state=42,
-        stratify=y,
     )
+
+    train_indices, test_indices = next(
+        splitter.split(X, y, groups=groups)
+    )
+
+    X_train = X.iloc[train_indices]
+    X_test = X.iloc[test_indices]
+    y_train = y.iloc[train_indices]
+    y_test = y.iloc[test_indices]
+    train_groups = groups.iloc[train_indices]
+    test_groups = groups.iloc[test_indices]
+
+    if y_train.nunique() != 2 or y_test.nunique() != 2:
+        raise ValueError(
+            "Grouped split must contain both labels in train and test. "
+            "Add more independently labeled groups or review group assignment."
+        )
+
+    if set(train_groups).intersection(set(test_groups)):
+        raise RuntimeError("Data leakage detected: group_id overlaps train and test.")
 
     pipeline = Pipeline([
         ("imputer", SimpleImputer(strategy="median")),
@@ -97,8 +127,12 @@ def main() -> None:
     metrics = {
         "model_version": MODEL_VERSION,
         "feature_names": GRAPH_FEATURE_NAMES,
+        "split_strategy": "GroupShuffleSplit",
+        "group_column": GROUP_COLUMN,
         "train_samples": len(X_train),
         "test_samples": len(X_test),
+        "train_groups": int(train_groups.nunique()),
+        "test_groups": int(test_groups.nunique()),
         "class_distribution": {
             str(k): int(v)
             for k, v in y.value_counts().items()
@@ -114,11 +148,7 @@ def main() -> None:
             predictions,
             labels=[0, 1],
         ).tolist(),
-        "roc_auc": (
-            float(roc_auc_score(y_test, probabilities))
-            if y_test.nunique() == 2
-            else None
-        ),
+        "roc_auc": float(roc_auc_score(y_test, probabilities)),
     }
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
