@@ -239,7 +239,7 @@ export interface PrioritySignalSnapshot {
     activeAlertCount: number;
     openAnomalyCount: number;
     maxOccurrences: number;
-    highestAlertSeverity?: PriorityAlertSeverity;
+    highestSignalSeverity?: PriorityAlertSeverity;
     newestSignalAt?: Date;
 }
 
