@@ -124,7 +124,7 @@ test("uses the highest severity and maximum occurrence count without double coun
     ]
   });
 
-  assert.equal(result.context.highestAlertSeverity, "CRITICAL");
+  assert.equal(result.context.highestSignalSeverity, "CRITICAL");
   assert.equal(result.context.maxOccurrences, 9);
   assert.equal(result.factors.find((item) => item.code === "ALERT_SEVERITY")?.points, 15);
   assert.equal(result.factors.find((item) => item.code === "SIGNAL_RECURRENCE")?.points, 9);
@@ -139,7 +139,7 @@ test("uses anomaly category severity when no active alert has been synchronized"
     }]
   });
 
-  assert.equal(result.context.highestAlertSeverity, "HIGH");
+  assert.equal(result.context.highestSignalSeverity, "HIGH");
   assert.equal(result.factors.find((item) => item.code === "ALERT_SEVERITY")?.points, 12);
 });
 
