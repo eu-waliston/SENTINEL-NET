@@ -12,6 +12,7 @@ const HIGH_CONFIDENCE_THRESHOLD = 0.8;
 const VALIDATED_ML_THRESHOLD = 0.8;
 
 export interface ContextualRelationshipInput {
+  relatedNodeId?: string;
   confidence: number;
   confirmedThreat: boolean;
   relatedRiskScore?: number;
@@ -54,11 +55,12 @@ function classify(
 
   if (!hasObservedData) return "INSUFFICIENT_DATA";
 
-  const confirmedThreat =
+  if (
     hasConfirmedThreatTag(input.rootTags) ||
-    context.confirmedThreatLinks > 0;
-
-  if (confirmedThreat) return "CONFIRMED_THREAT";
+    context.confirmedThreatLinks > 0
+  ) {
+    return "CONFIRMED_THREAT";
+  }
 
   if (
     input.riskLevel === "HIGH" ||
@@ -107,9 +109,20 @@ export function classifyInfrastructureContext(
       hasConfirmedThreatTag(relationship.relatedTags ?? [])
   ).length;
 
-  const highRiskRelatedNodes = input.relationships.filter(
-    (relationship) => (relationship.relatedRiskScore ?? 0) >= 65
-  ).length;
+  const highRiskRelatedNodeIds = new Set(
+    input.relationships
+      .filter((relationship) => (relationship.relatedRiskScore ?? 0) >= 65)
+      .map((relationship) => relationship.relatedNodeId)
+      .filter((id): id is string => Boolean(id))
+  );
+
+  const highRiskRelatedNodes = input.relationships.some(
+    (relationship) =>
+      !relationship.relatedNodeId &&
+      (relationship.relatedRiskScore ?? 0) >= 65
+  )
+    ? highRiskRelatedNodeIds.size + 1
+    : highRiskRelatedNodeIds.size;
 
   const highConfidenceRelationshipCount = input.relationships.filter(
     (relationship) =>
@@ -190,7 +203,7 @@ export function classifyInfrastructureContext(
       source: "GRAPH",
       severity: "HIGH",
       title: "High-risk related infrastructure",
-      description: "Related infrastructure nodes have a stored risk score of at least 65.",
+      description: "Related infrastructure nodes have a stored risk score of at least 65. Each related node is counted once.",
       count: highRiskRelatedNodes
     });
   }
