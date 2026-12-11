@@ -9,6 +9,7 @@ import { calculateRisk } from "../risk/risk.scoring.js";
 import { buildAvailableMLAnalysis, buildUnavailableMLAnalysis } from "../risk/ml-analysis.js";
 import { buildAvailableGraphAnalysis, buildUnavailableGraphAnalysis } from "../risk/graph-analysis.js";
 import { classifyInfrastructureContext } from "../risk/contextual-classifier.js";
+import { buildExplainabilityReport } from "../risk/explainability.js";
 import { extractGraphFeatures } from "./graph-features.service.js";
 
 import { riskRules } from "../risk/risk.rules.js";
@@ -212,6 +213,8 @@ export async function assessInfrastructureRisk(
   }
 
 
+  const evaluatedAt = new Date();
+
   const contextualClassification = classifyInfrastructureContext({
     riskScore: assessment.riskScore,
     riskLevel: assessment.level,
@@ -241,18 +244,31 @@ export async function assessInfrastructureRisk(
     })),
     mlAnalysis,
     graphAnalysis,
-    evaluatedAt: new Date()
+    evaluatedAt
+  });
+
+  const explainability = buildExplainabilityReport({
+    riskScore: assessment.riskScore,
+    confidence: assessment.confidence,
+    level: assessment.level,
+    decision: assessment.decision,
+    reasons,
+    mlAnalysis,
+    graphAnalysis,
+    contextualClassification,
+    evaluatedAt
   });
 
   const result: RiskAssessmentResult = {
     infrastructureId: infrastructure._id,
     ...assessment,
     reasons,
-    evaluatedAt: new Date(),
+    evaluatedAt,
     rulesVersion: RULES_VERSION,
     mlAnalysis,
     graphAnalysis,
-    contextualClassification
+    contextualClassification,
+    explainability
   };
 
   await RiskAssessment.create(result);
