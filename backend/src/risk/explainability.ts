@@ -217,9 +217,15 @@ export function buildExplainabilityReport(
     limitations.push(
       `Graph ML inference was unavailable (${input.graphAnalysis.reason ?? "UNKNOWN"}).`
     );
-  } else {
+  } else if (!["validated", "production"].includes(
+    (input.graphAnalysis.modelStatus ?? "").toLowerCase()
+  )) {
     limitations.push(
       "Graph ML output is experimental supporting information and does not independently change the contextual classification."
+    );
+  } else {
+    limitations.push(
+      "Graph ML output is available but is not currently connected as an independent contextual classification driver."
     );
   }
 
@@ -233,7 +239,7 @@ export function buildExplainabilityReport(
       contextualClassification: input.contextualClassification.classification
     },
     methodology:
-      "The numeric risk score is the capped sum of unique rule findings. Rule confidence is the mean confidence of those findings. Contextual classification combines rule results with stored evidence, graph relationships, open anomalies and eligible validated ML signals. ML probabilities are kept separate from the numeric rule score.",
+      "The numeric risk score is the capped sum of unique rule findings. Confidence is the mean confidence of those findings, not a calibrated probability. Contextual classification combines rule results with stored evidence, graph relationships, open anomalies and eligible validated ML signals. ML probabilities are kept separate from the numeric rule score.",
     riskScoreBreakdown: {
       rawRulePoints,
       appliedRiskScore: input.riskScore,
