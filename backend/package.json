@@ -7,7 +7,7 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "test": "tsx --test src/risk/risk.scoring.test.ts src/risk/ml-analysis.test.ts src/risk/contextual-classifier.test.ts src/blocking/blocking.policy.test.ts"
+    "test": "tsx --test src/risk/risk.scoring.test.ts src/risk/ml-analysis.test.ts src/risk/contextual-classifier.test.ts src/risk/graph-analysis.test.ts src/services/graph-features.test.ts src/blocking/blocking.policy.test.ts"
   },
   "keywords": [],
   "author": "",

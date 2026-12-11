@@ -7,7 +7,9 @@ import { RiskAssessment } from "../models/risk-assessment.model.js";
 
 import { calculateRisk } from "../risk/risk.scoring.js";
 import { buildAvailableMLAnalysis, buildUnavailableMLAnalysis } from "../risk/ml-analysis.js";
+import { buildAvailableGraphAnalysis, buildUnavailableGraphAnalysis } from "../risk/graph-analysis.js";
 import { classifyInfrastructureContext } from "../risk/contextual-classifier.js";
+import { extractGraphFeatures } from "./graph-features.service.js";
 
 import { riskRules } from "../risk/risk.rules.js";
 import type {
@@ -19,7 +21,8 @@ import type {
 import type {
   RiskAssessmentResult,
   RiskFinding,
-  MLFailureReason
+  MLFailureReason,
+  GraphMLFailureReason
 } from "../risk/risk.types.js";
 
 import {
@@ -28,7 +31,9 @@ import {
 
 import {
   MLServiceError,
-  predictInfrastructure
+  GraphMLServiceError,
+  predictInfrastructure,
+  predictGraphStructure
 } from "./ml.service.js";
 import type { InfrastructureFeatures } from "./ml.service.js";
 
@@ -170,6 +175,43 @@ export async function assessInfrastructureRisk(
     );
   }
 
+  let graphFeatures: Awaited<ReturnType<typeof extractGraphFeatures>> | undefined;
+  let graphAnalysis: RiskAssessmentResult["graphAnalysis"];
+
+  try {
+    graphFeatures = await extractGraphFeatures(infrastructureId);
+    const graphPrediction = await predictGraphStructure(graphFeatures);
+
+    graphAnalysis = buildAvailableGraphAnalysis(
+      graphFeatures,
+      graphPrediction
+    );
+  } catch (error) {
+    const reason: GraphMLFailureReason = error instanceof GraphMLServiceError
+      ? error.code
+      : graphFeatures
+        ? "GRAPH_SERVICE_UNAVAILABLE"
+        : "GRAPH_FEATURE_EXTRACTION_FAILED";
+
+    const safeMessage = error instanceof GraphMLServiceError
+      ? error.message
+      : graphFeatures
+        ? "Graph ML service request failed"
+        : "Unable to extract graph features";
+
+    graphAnalysis = buildUnavailableGraphAnalysis(
+      reason,
+      safeMessage,
+      graphFeatures
+    );
+
+    console.warn(
+      "[SentinelNet] Graph ML analysis unavailable:",
+      reason
+    );
+  }
+
+
   const contextualClassification = classifyInfrastructureContext({
     riskScore: assessment.riskScore,
     riskLevel: assessment.level,
@@ -198,6 +240,7 @@ export async function assessInfrastructureRisk(
       occurrences: anomaly.occurrences
     })),
     mlAnalysis,
+    graphAnalysis,
     evaluatedAt: new Date()
   });
 
@@ -208,6 +251,7 @@ export async function assessInfrastructureRisk(
     evaluatedAt: new Date(),
     rulesVersion: RULES_VERSION,
     mlAnalysis,
+    graphAnalysis,
     contextualClassification
   };
 

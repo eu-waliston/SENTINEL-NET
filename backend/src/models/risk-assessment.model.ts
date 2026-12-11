@@ -1,6 +1,8 @@
 import mongoose, { Schema, Types } from "mongoose";
 import type {
     ContextualClassification,
+    GraphFeatureSnapshot,
+    GraphMLAnalysis,
     MLAnalysis,
     RiskDecision,
     RiskFinding,
@@ -17,6 +19,7 @@ export interface IRiskAssessment {
     rulesVersion: string;
     evaluatedAt: Date;
     mlAnalysis?: MLAnalysis;
+    graphAnalysis?: GraphMLAnalysis;
     contextualClassification?: ContextualClassification;
     createdAt: Date;
     updatedAt: Date;
@@ -58,6 +61,27 @@ const mlFeatureSnapshotSchema = new Schema(
     { _id: false }
 );
 
+const graphFeatureSnapshotSchema = new Schema<GraphFeatureSnapshot>(
+    {
+        node_count: { type: Number, required: true, min: 1 },
+        edge_count: { type: Number, required: true, min: 0 },
+        root_degree: { type: Number, required: true, min: 0 },
+        mean_neighbor_degree: { type: Number, required: true, min: 0 },
+        max_neighbor_degree: { type: Number, required: true, min: 0 },
+        relationship_type_diversity: { type: Number, required: true, min: 0 },
+        mean_edge_confidence: { type: Number, required: true, min: 0, max: 1 },
+        graph_density: { type: Number, required: true, min: 0, max: 1 },
+        local_clustering_coefficient: {
+            type: Number,
+            required: true,
+            min: 0,
+            max: 1
+        },
+        two_hop_reach: { type: Number, required: true, min: 0 }
+    },
+    { _id: false }
+);
+
 const mlAnalysisSchema = new Schema<MLAnalysis>(
     {
         status: {
@@ -84,6 +108,38 @@ const mlAnalysisSchema = new Schema<MLAnalysis>(
         threshold: { type: Number, min: 0, max: 1 },
         modelStatus: { type: String },
         features: { type: mlFeatureSnapshotSchema },
+        error: { type: String, maxlength: 300 },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
+const graphMLAnalysisSchema = new Schema<GraphMLAnalysis>(
+    {
+        status: {
+            type: String,
+            enum: ["AVAILABLE", "UNAVAILABLE"],
+            required: true
+        },
+        reason: {
+            type: String,
+            enum: [
+                "GRAPH_MODEL_UNAVAILABLE",
+                "GRAPH_SERVICE_UNAVAILABLE",
+                "INVALID_REQUEST",
+                "INVALID_RESPONSE",
+                "GRAPH_FEATURE_EXTRACTION_FAILED"
+            ]
+        },
+        modelVersion: { type: String },
+        prediction: { type: Number, enum: [0, 1] },
+        scores: {
+            legitimate: { type: Number, min: 0, max: 1 },
+            malicious: { type: Number, min: 0, max: 1 }
+        },
+        threshold: { type: Number, min: 0, max: 1 },
+        modelStatus: { type: String },
+        features: { type: graphFeatureSnapshotSchema },
         error: { type: String, maxlength: 300 },
         evaluatedAt: { type: Date, required: true }
     },
@@ -188,6 +244,7 @@ const riskAssessmentSchema = new Schema<IRiskAssessment>(
         rulesVersion: { type: String, required: true },
         evaluatedAt: { type: Date, required: true },
         mlAnalysis: { type: mlAnalysisSchema },
+        graphAnalysis: { type: graphMLAnalysisSchema },
         contextualClassification: { type: contextualClassificationSchema }
     },
     { timestamps: true }
