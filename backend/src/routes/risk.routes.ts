@@ -2,7 +2,8 @@
 import { Router } from "express";
 import {
   analyzeRisk,
-  getRiskExplanation
+  getRiskExplanation,
+  getRiskPriorities
 } from "../controllers/risk.controller.js";
 
 const router = Router();
@@ -10,6 +11,11 @@ const router = Router();
 router.post(
   "/analyze/:id",
   analyzeRisk
+);
+
+router.get(
+  "/priorities",
+  getRiskPriorities
 );
 
 router.get(
