@@ -186,6 +186,7 @@ export async function assessInfrastructureRisk(
       const metadata = relationship.metadata ?? {};
 
       return {
+        relatedNodeId: relatedNode?._id.toString(),
         confidence: relationship.confidence,
         confirmedThreat: metadata.confirmedThreat === true,
         relatedRiskScore: relatedNode?.riskScore,
