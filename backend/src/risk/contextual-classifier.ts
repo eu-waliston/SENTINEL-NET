@@ -61,6 +61,8 @@ function classify(
   if (confirmedThreat) return "CONFIRMED_THREAT";
 
   if (
+    input.riskLevel === "HIGH" ||
+    input.riskLevel === "CRITICAL" ||
     input.riskScore >= 65 ||
     (context.highRiskRelatedNodes >= 2 && context.openAnomalyCount > 0)
   ) {
@@ -99,10 +101,6 @@ function buildSummary(
 export function classifyInfrastructureContext(
   input: ContextualClassificationInput
 ): ContextualClassification {
-  const relatedTags = input.relationships.flatMap(
-    (relationship) => relationship.relatedTags ?? []
-  );
-
   const confirmedThreatLinks = input.relationships.filter(
     (relationship) =>
       relationship.confirmedThreat ||
@@ -134,7 +132,9 @@ export function classifyInfrastructureContext(
     typeof mlMaliciousProbability === "number" &&
     mlMaliciousProbability >= VALIDATED_ML_THRESHOLD;
 
-  const context = {
+  const context: ContextualClassification["context"] = {
+    ruleRiskScore: input.riskScore,
+    ruleRiskLevel: input.riskLevel,
     evidenceCount: input.evidenceCount,
     rootTagCount: input.rootTags.length,
     relationshipCount: input.relationships.length,
@@ -170,7 +170,10 @@ export function classifyInfrastructureContext(
     });
   }
 
-  if (hasConfirmedThreatTag(input.rootTags) || confirmedThreatLinks > 0) {
+  if (
+    hasConfirmedThreatTag(input.rootTags) ||
+    confirmedThreatLinks > 0
+  ) {
     signals.push({
       code: "CONFIRMED_THREAT_CONTEXT",
       source: "GRAPH",
