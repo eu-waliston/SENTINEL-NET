@@ -4,6 +4,9 @@ import type {
     ExplainabilityFactor,
     ExplainabilityModelOutput,
     ExplainabilityReport,
+    IntelligentPrioritization,
+    PriorityFactor,
+    PrioritySignalSnapshot,
     GraphFeatureSnapshot,
     GraphMLAnalysis,
     MLAnalysis,
@@ -25,6 +28,7 @@ export interface IRiskAssessment {
     graphAnalysis?: GraphMLAnalysis;
     contextualClassification?: ContextualClassification;
     explainability?: ExplainabilityReport;
+    prioritization?: IntelligentPrioritization;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -302,6 +306,71 @@ const explainabilitySchema = new Schema<ExplainabilityReport>(
     { _id: false }
 );
 
+const priorityFactorSchema = new Schema<PriorityFactor>(
+    {
+        code: { type: String, required: true },
+        source: {
+            type: String,
+            enum: [
+                "RISK_ENGINE",
+                "CONTEXT",
+                "CONFIDENCE",
+                "ALERT",
+                "RECURRENCE",
+                "FRESHNESS",
+                "GRAPH"
+            ],
+            required: true
+        },
+        title: { type: String, required: true },
+        explanation: { type: String, required: true },
+        points: { type: Number, required: true, min: 0 },
+        maxPoints: { type: Number, required: true, min: 0 }
+    },
+    { _id: false }
+);
+
+const prioritySignalSnapshotSchema = new Schema<PrioritySignalSnapshot>(
+    {
+        activeAlertCount: { type: Number, required: true, min: 0 },
+        openAnomalyCount: { type: Number, required: true, min: 0 },
+        maxOccurrences: { type: Number, required: true, min: 0 },
+        highestAlertSeverity: {
+            type: String,
+            enum: ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
+        },
+        newestSignalAt: { type: Date }
+    },
+    { _id: false }
+);
+
+const intelligentPrioritizationSchema = new Schema<IntelligentPrioritization>(
+    {
+        score: { type: Number, required: true, min: 0, max: 100 },
+        band: {
+            type: String,
+            enum: [
+                "P0_IMMEDIATE",
+                "P1_URGENT",
+                "P2_HIGH",
+                "P3_NORMAL",
+                "P4_BACKLOG"
+            ],
+            required: true
+        },
+        summary: { type: String, required: true },
+        recommendedAction: { type: String, required: true },
+        methodologyVersion: { type: String, required: true },
+        factors: { type: [priorityFactorSchema], default: [] },
+        context: {
+            type: prioritySignalSnapshotSchema,
+            required: true
+        },
+        evaluatedAt: { type: Date, required: true }
+    },
+    { _id: false }
+);
+
 const riskAssessmentSchema = new Schema<IRiskAssessment>(
     {
         infrastructureId: {
@@ -343,13 +412,19 @@ const riskAssessmentSchema = new Schema<IRiskAssessment>(
         mlAnalysis: { type: mlAnalysisSchema },
         graphAnalysis: { type: graphMLAnalysisSchema },
         contextualClassification: { type: contextualClassificationSchema },
-        explainability: { type: explainabilitySchema }
+        explainability: { type: explainabilitySchema },
+        prioritization: { type: intelligentPrioritizationSchema }
     },
     { timestamps: true }
 );
 
 riskAssessmentSchema.index({
     infrastructureId: 1,
+    evaluatedAt: -1
+});
+
+riskAssessmentSchema.index({
+    "prioritization.score": -1,
     evaluatedAt: -1
 });
 
