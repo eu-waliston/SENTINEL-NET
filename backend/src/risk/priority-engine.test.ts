@@ -143,6 +143,24 @@ test("uses anomaly category severity when no active alert has been synchronized"
   assert.equal(result.factors.find((item) => item.code === "ALERT_SEVERITY")?.points, 12);
 });
 
+test("compares anomaly severity with alert severity when both exist", () => {
+  const result = build({
+    alerts: [{
+      severity: "LOW",
+      occurrences: 1,
+      lastDetectedAt: evaluatedAt
+    }],
+    anomalies: [{
+      category: "TEMPORAL_ACTIVITY_BURST",
+      occurrences: 2,
+      lastDetectedAt: evaluatedAt
+    }]
+  });
+
+  assert.equal(result.context.highestSignalSeverity, "HIGH");
+  assert.equal(result.factors.find((item) => item.code === "ALERT_SEVERITY")?.points, 12);
+});
+
 test("reduces freshness contribution for older signals", () => {
   const result = build({
     alerts: [{
