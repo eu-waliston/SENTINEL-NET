@@ -203,6 +203,57 @@ export interface ExplainabilityReport {
     evaluatedAt: Date;
 }
 
+export type PriorityBand =
+    | "P0_IMMEDIATE"
+    | "P1_URGENT"
+    | "P2_HIGH"
+    | "P3_NORMAL"
+    | "P4_BACKLOG";
+
+export type PriorityFactorSource =
+    | "RISK_ENGINE"
+    | "CONTEXT"
+    | "CONFIDENCE"
+    | "ALERT"
+    | "RECURRENCE"
+    | "FRESHNESS"
+    | "GRAPH";
+
+export type PriorityAlertSeverity =
+    | "INFO"
+    | "LOW"
+    | "MEDIUM"
+    | "HIGH"
+    | "CRITICAL";
+
+export interface PriorityFactor {
+    code: string;
+    source: PriorityFactorSource;
+    title: string;
+    explanation: string;
+    points: number;
+    maxPoints: number;
+}
+
+export interface PrioritySignalSnapshot {
+    activeAlertCount: number;
+    openAnomalyCount: number;
+    maxOccurrences: number;
+    highestSignalSeverity?: PriorityAlertSeverity;
+    newestSignalAt?: Date;
+}
+
+export interface IntelligentPrioritization {
+    score: number;
+    band: PriorityBand;
+    summary: string;
+    recommendedAction: string;
+    methodologyVersion: string;
+    factors: PriorityFactor[];
+    context: PrioritySignalSnapshot;
+    evaluatedAt: Date;
+}
+
 export interface RiskAssessmentResult {
     infrastructureId: Types.ObjectId;
     riskScore: number;
@@ -216,4 +267,5 @@ export interface RiskAssessmentResult {
     graphAnalysis: GraphMLAnalysis;
     contextualClassification: ContextualClassification;
     explainability: ExplainabilityReport;
+    prioritization: IntelligentPrioritization;
 }
