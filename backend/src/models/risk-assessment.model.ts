@@ -1,6 +1,6 @@
-
 import mongoose, { Schema, Types } from "mongoose";
 import type {
+    MLAnalysis,
     RiskDecision,
     RiskFinding,
     RiskLevel
@@ -15,6 +15,7 @@ export interface IRiskAssessment {
     reasons: RiskFinding[];
     rulesVersion: string;
     evaluatedAt: Date;
+    mlAnalysis?: MLAnalysis;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -32,6 +33,57 @@ const riskFindingSchema = new Schema<RiskFinding>(
             max: 1
         },
         evidenceIds: { type: [String], default: [] }
+    },
+    { _id: false }
+);
+
+const mlFeatureSnapshotSchema = new Schema(
+    {
+        relationship_count: { type: Number, required: true, min: 0 },
+        distinct_related_nodes: { type: Number, required: true, min: 0 },
+        confirmed_threat_links: { type: Number, required: true, min: 0 },
+        mean_relationship_confidence: {
+            type: Number,
+            required: true,
+            min: 0,
+            max: 1
+        },
+        dns_record_count: { type: Number, required: true, min: 0 },
+        nameserver_count: { type: Number, required: true, min: 0 },
+        certificate_reuse_count: { type: Number, required: true, min: 0 },
+        observation_age_days: { type: Number, required: true, min: 0 }
+    },
+    { _id: false }
+);
+
+const mlAnalysisSchema = new Schema<MLAnalysis>(
+    {
+        status: {
+            type: String,
+            enum: ["AVAILABLE", "UNAVAILABLE"],
+            required: true
+        },
+        reason: {
+            type: String,
+            enum: [
+                "MODEL_UNAVAILABLE",
+                "SERVICE_UNAVAILABLE",
+                "INVALID_REQUEST",
+                "INVALID_RESPONSE",
+                "FEATURE_EXTRACTION_FAILED"
+            ]
+        },
+        modelVersion: { type: String },
+        prediction: { type: Number, enum: [0, 1] },
+        scores: {
+            legitimate: { type: Number, min: 0, max: 1 },
+            malicious: { type: Number, min: 0, max: 1 }
+        },
+        threshold: { type: Number, min: 0, max: 1 },
+        modelStatus: { type: String },
+        features: { type: mlFeatureSnapshotSchema },
+        error: { type: String, maxlength: 300 },
+        evaluatedAt: { type: Date, required: true }
     },
     { _id: false }
 );
@@ -73,7 +125,8 @@ const riskAssessmentSchema = new Schema<IRiskAssessment>(
         },
         reasons: { type: [riskFindingSchema], default: [] },
         rulesVersion: { type: String, required: true },
-        evaluatedAt: { type: Date, required: true }
+        evaluatedAt: { type: Date, required: true },
+        mlAnalysis: { type: mlAnalysisSchema }
     },
     { timestamps: true }
 );
