@@ -12,6 +12,8 @@ import {
   deleteBlockingAllowlistEntry,
   getBlockingAudit,
   getBlockingAuditSummary,
+  recoverUnblockingRequest,
+  
 } from "../controllers/blocking.controller.js";
 
 import {
@@ -20,11 +22,11 @@ import {
   syncCloudflare,
   inspectCloudflareDrift,
   reconcileCloudflare,
+  retryCloudflareProviderOperation,
+  getRecoverableProviderOperations,
 } from "../controllers/blocking-provider.controller.js";
 
-import {
-  blockingAdminMiddleware,
-} from "../middleware/blocking-admin.middleware.js";
+import { blockingAdminMiddleware } from "../middleware/blocking-admin.middleware.js";
 
 const router = Router();
 
@@ -56,20 +58,24 @@ router.post("/providers/cloudflare/setup", setupCloudflare);
 router.post("/providers/cloudflare/sync", syncCloudflare);
 
 // Provider state reconciliation
-router.get(
-  "/providers/cloudflare/drift",
-  inspectCloudflareDrift,
-);
+router.get("/providers/cloudflare/drift", inspectCloudflareDrift);
 
-router.post(
-  "/providers/cloudflare/reconcile",
-  reconcileCloudflare,
-);
+router.post("/providers/cloudflare/reconcile", reconcileCloudflare);
 
 // Compatibilidade com a rota anterior.
+router.post("/providers/cloudflare/sync", syncCloudflare);
+
+router.post("/rules/:id/recover-unblock", recoverUnblockingRequest);
+
+// Durable provider operation recovery
+router.get(
+  "/providers/cloudflare/operations/recoverable",
+  getRecoverableProviderOperations,
+);
+
 router.post(
-  "/providers/cloudflare/sync",
-  syncCloudflare,
+  "/providers/cloudflare/operations/:id/retry",
+  retryCloudflareProviderOperation,
 );
 
 export default router;

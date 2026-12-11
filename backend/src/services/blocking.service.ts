@@ -746,3 +746,127 @@ export async function unblockBlockingRule(
 
   return completed;
 }
+
+export async function recoverUnblockingRule(ruleId: string) {
+  validateObjectId(ruleId);
+
+  const rule = await BlockingRule.findById(ruleId);
+
+  if (!rule) {
+    throw new BlockingServiceError(
+      "Blocking rule not found.",
+      404,
+      "RULE_NOT_FOUND",
+    );
+  }
+
+  if (rule.status !== "UNBLOCKING") {
+    throw new BlockingServiceError(
+      "Only interrupted UNBLOCKING rules can be recovered.",
+      409,
+      "INVALID_RECOVERY_STATUS",
+    );
+  }
+
+  const reason = rule.unblockingReason;
+
+  if (!reason) {
+    throw new BlockingServiceError(
+      "Original unblocking reason is missing.",
+      409,
+      "RECOVERY_CONTEXT_MISSING",
+    );
+  }
+
+  await writeAudit({
+    ruleId: rule._id,
+    infrastructureId: rule.infrastructureId,
+    event: "UNBLOCK_RECOVERY_STARTED",
+    details: { reason },
+  });
+
+  try {
+    const anotherActiveRule = await BlockingRule.exists({
+      _id: { $ne: rule._id },
+      assetType: rule.assetType,
+      assetValue: rule.assetValue,
+      status: { $in: ["APPROVED", "UNBLOCKING"] },
+    });
+
+    let providerResult: ProviderRemovalResult;
+
+    if (anotherActiveRule) {
+      providerResult = {
+        provider: "cloudflare-gateway",
+        assetType: rule.assetType,
+        assetValue: rule.assetValue,
+        removed: false,
+        message:
+          "Indicator retained because another active rule references this asset.",
+        removedAt: new Date(),
+      };
+    } else {
+      const provider = CloudflareGatewayProvider.fromEnv();
+
+      // Idempotente: se o item já tiver sido removido,
+      // removeIndicator confirma que ele não está mais presente.
+      providerResult = await provider.removeIndicator(
+        rule.assetType,
+        rule.assetValue,
+      );
+    }
+
+    const completed = await BlockingRule.findOneAndUpdate(
+      {
+        _id: rule._id,
+        status: "UNBLOCKING",
+      },
+      {
+        $set: {
+          status: "UNBLOCKED",
+          unblockedAt: new Date(),
+          unblockedBy: rule.unblockedBy ?? "blocking-admin",
+          providerRemovalResult: providerResult,
+        },
+      },
+      {
+        returnDocument: "after",
+      },
+    );
+
+    if (!completed) {
+      throw new BlockingServiceError(
+        "Recovery result could not be persisted.",
+        409,
+        "RECOVERY_COMMIT_FAILED",
+      );
+    }
+
+    await writeAudit({
+      ruleId: completed._id,
+      infrastructureId: completed.infrastructureId,
+      event: "UNBLOCK_RECOVERY_COMPLETED",
+      details: {
+        reason,
+        providerResult,
+      },
+    });
+
+    return completed;
+  } catch (error) {
+    await writeAudit({
+      ruleId: rule._id,
+      infrastructureId: rule.infrastructureId,
+      event: "UNBLOCK_RECOVERY_FAILED",
+      details: {
+        reason,
+        error:
+          error instanceof Error ? error.message : "Unknown recovery error",
+      },
+    });
+
+    // Não muda para APPROVED nem apaga o contexto.
+    // A operação permanece recuperável.
+    throw error;
+  }
+}

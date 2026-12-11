@@ -9,6 +9,68 @@ import type {
 } from "./blocking-provider.types";
 
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+export const CLOUDFLARE_MAX_RETRIES = 3;
+
+const CLOUDFLARE_BASE_DELAY_MS = 500;
+const CLOUDFLARE_MAX_DELAY_MS = 30_000;
+const CLOUDFLARE_REQUEST_TIMEOUT_MS = 15_000;
+const MAX_INLINE_RETRY_AFTER_MS = 15_000;
+
+export function isRetryableCloudflareStatus(status: number): boolean {
+  return [408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524].includes(
+    status,
+  );
+}
+
+export function parseRetryAfterMs(
+  value: string | null,
+  now = Date.now(),
+): number {
+  if (!value) return 0;
+
+  const seconds = Number(value);
+
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return seconds * 1000;
+  }
+
+  const date = Date.parse(value);
+
+  if (Number.isNaN(date)) {
+    return 0;
+  }
+
+  return Math.max(0, date - now);
+}
+
+export function calculateCloudflareRetryDelayMs(
+  attempt: number,
+  retryAfterMs = 0,
+): number {
+  const exponent = Math.max(0, Math.min(attempt - 1, 10));
+
+  const exponentialDelay = Math.min(
+    CLOUDFLARE_MAX_DELAY_MS,
+    CLOUDFLARE_BASE_DELAY_MS * 2 ** exponent,
+  );
+
+  return Math.max(exponentialDelay, retryAfterMs);
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export class CloudflareApiError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+    public readonly retryAfterMs = 0,
+  ) {
+    super(message);
+    this.name = "CloudflareApiError";
+  }
+}
 
 interface CloudflareError {
   code: number;
@@ -156,28 +218,86 @@ export class CloudflareGatewayProvider {
     path: string,
     body?: unknown,
   ): Promise<CloudflareEnvelope<T>> {
-    const response = await fetch(`${CLOUDFLARE_API}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        "Content-Type": "application/json",
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
+    const normalizedMethod = method.toUpperCase();
 
-    const payload = (await response
-      .json()
-      .catch(() => null)) as CloudflareEnvelope<T> | null;
+    // Somente operações idempotentes recebem retry automático.
+    const retrySafe = normalizedMethod === "GET" || normalizedMethod === "PUT";
 
-    if (!response.ok || !payload?.success) {
-      const details =
-        payload?.errors?.map((error) => error.message).join("; ") ||
-        `HTTP ${response.status}`;
+    let attempt = 0;
 
-      throw new Error(`Cloudflare API error: ${details}`);
+    while (true) {
+      attempt += 1;
+
+      let response: Response;
+
+      try {
+        response = await fetch(`${CLOUDFLARE_API}${path}`, {
+          method: normalizedMethod,
+          headers: {
+            Authorization: `Bearer ${this.token}`,
+            "Content-Type": "application/json",
+          },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+          signal: AbortSignal.timeout(CLOUDFLARE_REQUEST_TIMEOUT_MS),
+        });
+      } catch (error) {
+        if (!retrySafe || attempt > CLOUDFLARE_MAX_RETRIES) {
+          throw error;
+        }
+
+        await wait(calculateCloudflareRetryDelayMs(attempt));
+
+        continue;
+      }
+
+      const retryAfterMs = parseRetryAfterMs(
+        response.headers.get("retry-after"),
+      );
+
+      if (
+        retrySafe &&
+        isRetryableCloudflareStatus(response.status) &&
+        attempt <= CLOUDFLARE_MAX_RETRIES
+      ) {
+        if (retryAfterMs > MAX_INLINE_RETRY_AFTER_MS) {
+          const payload = (await response
+            .json()
+            .catch(() => null)) as CloudflareEnvelope<T> | null;
+
+          const details =
+            payload?.errors?.map((error) => error.message).join("; ") ||
+            `HTTP ${response.status}`;
+
+          throw new CloudflareApiError(
+            `Cloudflare temporarily unavailable: ${details}`,
+            response.status,
+            retryAfterMs,
+          );
+        }
+
+        await wait(calculateCloudflareRetryDelayMs(attempt, retryAfterMs));
+
+        continue;
+      }
+
+      const payload = (await response
+        .json()
+        .catch(() => null)) as CloudflareEnvelope<T> | null;
+
+      if (!response.ok || !payload?.success) {
+        const details =
+          payload?.errors?.map((error) => error.message).join("; ") ||
+          `HTTP ${response.status}`;
+
+        throw new CloudflareApiError(
+          `Cloudflare API error: ${details}`,
+          response.status,
+          retryAfterMs,
+        );
+      }
+
+      return payload;
     }
-
-    return payload;
   }
 
   private async request<T>(

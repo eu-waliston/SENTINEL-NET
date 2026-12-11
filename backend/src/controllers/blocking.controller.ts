@@ -11,6 +11,7 @@ import {
   addAllowlistEntry,
   removeAllowlistEntry,
   listBlockingAudit,
+  recoverUnblockingRule,
 } from "../services/blocking.service.js";
 
 import { unblockBlockingRule } from "../services/blocking.service.js";
@@ -279,6 +280,24 @@ export async function unblockBlockingRequest(
     res.status(200).json({
       success: true,
       message: "Blocking rule withdrawn.",
+      data: rule,
+    });
+  } catch (error) {
+    handleError(error, res, next);
+  }
+}
+
+export async function recoverUnblockingRequest(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const rule = await recoverUnblockingRule(req.params.id as string);
+
+    res.status(200).json({
+      success: true,
+      message: "Interrupted unblocking operation recovered.",
       data: rule,
     });
   } catch (error) {
